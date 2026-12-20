@@ -46,6 +46,7 @@ from .runtime_bridge import (
     register_themed_widget,
     show_cover_preview,
     show_information,
+    show_warning,
 )
 
 logger = logging.getLogger(__name__)
@@ -1002,6 +1003,14 @@ class OnlineDetailView(QWidget):
         self._add_all_queue_btn.clicked.connect(self._on_add_all_to_queue)
         layout.addWidget(self._add_all_queue_btn)
 
+        # Create a local playlist from all songs on the current artist/playlist page.
+        self._create_playlist_btn = QPushButton(t("create_playlist"))
+        self._create_playlist_btn.setCursor(Qt.PointingHandCursor)
+        self._create_playlist_btn.setFixedHeight(28)
+        self._create_playlist_btn.clicked.connect(self._on_create_playlist_clicked)
+        self._create_playlist_btn.hide()
+        layout.addWidget(self._create_playlist_btn)
+
         layout.addStretch()
 
         return widget
@@ -1235,6 +1244,10 @@ class OnlineDetailView(QWidget):
     def load_artist(self, mid: str, name: str = ""):
         """Load artist detail."""
         self._detail_type = "artist"
+        self._tracks = []
+        self._total_songs = 0
+        self._create_playlist_btn.show()
+        self._create_playlist_btn.setEnabled(False)
         self._fan_count = 0
         self._similar_singers = []
         self._similar_label.clear()
@@ -1276,6 +1289,7 @@ class OnlineDetailView(QWidget):
     def load_album(self, mid: str, name: str = "", singer_name: str = ""):
         """Load album detail."""
         self._detail_type = "album"
+        self._create_playlist_btn.hide()
         self._fan_count = 0
         self._similar_singers = []
         self._similar_label.clear()
@@ -1308,6 +1322,10 @@ class OnlineDetailView(QWidget):
     def load_playlist(self, playlist_id: str, title: str = "", creator: str = ""):
         """Load playlist detail."""
         self._detail_type = "playlist"
+        self._tracks = []
+        self._total_songs = 0
+        self._create_playlist_btn.setEnabled(False)
+        self._create_playlist_btn.setVisible(bool(playlist_id))
         self._fan_count = 0
         self._similar_singers = []
         self._similar_label.clear()
@@ -1345,6 +1363,7 @@ class OnlineDetailView(QWidget):
             cover_url: Cover URL for the song list
         """
         self._detail_type = "playlist"
+        self._create_playlist_btn.hide()
         self._fan_count = 0
         self._similar_singers = []
         self._similar_label.clear()
@@ -1519,6 +1538,7 @@ class OnlineDetailView(QWidget):
 
         self._raw_tracks = self._parse_songs(songs)
         self._tracks = self._filter_song_versions(self._raw_tracks)
+        self._create_playlist_btn.setEnabled(bool(self._tracks))
 
         if self._current_page == 1:
             self._albums_total = data.get("album_count", 0)
@@ -1818,6 +1838,7 @@ class OnlineDetailView(QWidget):
         self._total_pages = (total + page_size - 1) // page_size if total > 0 else 1
 
         self._tracks = self._parse_songs(songs)
+        self._create_playlist_btn.setEnabled(bool(self._tracks))
 
         # Display stats
         if total > len(self._tracks):
@@ -2197,6 +2218,61 @@ class OnlineDetailView(QWidget):
             # Need to fetch all tracks
             self._fetch_all_tracks(callback=lambda tracks: self.add_all_tracks_to_queue.emit(tracks))
 
+    def _on_create_playlist_clicked(self):
+        """Create a local playlist from all songs in the current artist/playlist."""
+        if self._detail_type not in {"artist", "playlist"} or not self._mid:
+            return
+        playlist_name = self._name_label.text().strip()
+        if not playlist_name:
+            return
+        self._create_playlist_btn.setEnabled(False)
+        if self._total_songs <= len(self._tracks):
+            self._create_local_playlist_from_tracks(self._tracks, playlist_name)
+            return
+        self._fetch_all_tracks(
+            callback=lambda tracks, name=playlist_name:
+                self._create_local_playlist_from_tracks(tracks, name)
+        )
+
+    def _create_local_playlist_from_tracks(self, tracks: List[OnlineTrack], name: str):
+        """Persist tracks and create a same-named local playlist."""
+        if not tracks:
+            show_warning(self, t("create_playlist"), t("no_valid_tracks"))
+            self._create_playlist_btn.setEnabled(False)
+            return
+
+        current_bootstrap = bootstrap()
+        library_service = getattr(current_bootstrap, "library_service", None)
+        if library_service is None:
+            self._create_playlist_btn.setEnabled(bool(self._tracks))
+            return
+
+        track_ids = [
+            track_id
+            for track in tracks
+            if (track_id := self._add_online_track_to_library(track))
+        ]
+        if not track_ids:
+            self._create_playlist_btn.setEnabled(bool(self._tracks))
+            show_warning(self, t("create_playlist"), t("no_valid_tracks"))
+            return
+
+        playlist_id = library_service.create_playlist(name)
+        if not playlist_id:
+            self._create_playlist_btn.setEnabled(bool(self._tracks))
+            return
+
+        added_count = sum(
+            bool(library_service.add_track_to_playlist(playlist_id, track_id))
+            for track_id in track_ids
+        )
+        self._create_playlist_btn.setEnabled(bool(self._tracks))
+        show_information(
+            self,
+            t("success"),
+            t("playlist_created_with_tracks").format(name=name, count=added_count),
+        )
+
     def _fetch_all_tracks(self, callback):
         """
         Fetch all tracks from all pages.
@@ -2208,6 +2284,7 @@ class OnlineDetailView(QWidget):
         self._play_all_btn.setEnabled(False)
         self._insert_all_queue_btn.setEnabled(False)
         self._add_all_queue_btn.setEnabled(False)
+        self._create_playlist_btn.setEnabled(False)
         self._play_all_btn.setText(t("loading"))
         self._insert_all_queue_btn.setText(t("loading"))
         self._add_all_queue_btn.setText(t("loading"))
@@ -2250,6 +2327,9 @@ class OnlineDetailView(QWidget):
         self._play_all_btn.setText(t("play_all"))
         self._insert_all_queue_btn.setText(t("insert_all_to_queue"))
         self._add_all_queue_btn.setText(t("add_all_to_queue"))
+        self._create_playlist_btn.setEnabled(
+            self._detail_type in {"artist", "playlist"} and bool(self._tracks)
+        )
 
         if self._detail_type == "artist":
             tracks = self._filter_song_versions(tracks)
@@ -2557,6 +2637,8 @@ class OnlineDetailView(QWidget):
             self._insert_all_queue_btn.setText(t("insert_all_to_queue"))
         if hasattr(self, '_add_all_queue_btn'):
             self._add_all_queue_btn.setText(t("add_all_to_queue"))
+        if hasattr(self, '_create_playlist_btn'):
+            self._create_playlist_btn.setText(t("create_playlist"))
 
         # Update follow button
         if hasattr(self, '_follow_btn'):

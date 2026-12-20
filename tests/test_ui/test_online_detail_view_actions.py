@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 
 from system.theme import ThemeManager
 from plugins.builtin.qqmusic.lib.online_detail_view import OnlineDetailView
+from plugins.builtin.qqmusic.lib.models import OnlineTrack
 from tests.test_plugins.qqmusic_test_context import bind_test_context
 
 
@@ -245,6 +246,74 @@ def test_artist_metadata_survives_paging_and_clears_on_navigation():
     view.load_album("album-1")
     assert view._similar_label.text() == ""
     assert view._fan_count == 0
+
+
+def test_create_playlist_uses_current_singer_name_and_all_tracks(qapp, monkeypatch):
+    view = _create_detail_view(logged_in=False)
+    view.load_artist("artist-1", "黄霄雲")
+    first = OnlineTrack(mid="song-1", title="First")
+    second = OnlineTrack(mid="song-2", title="Second")
+    view._tracks = [first]
+    view._total_songs = 2
+    fetch_args = {}
+    view._fetch_all_tracks = lambda callback: fetch_args.setdefault("callback", callback)
+    view._create_local_playlist_from_tracks = MagicMock()
+
+    view._on_create_playlist_clicked()
+    assert view._create_playlist_btn.isEnabled() is False
+    view._on_all_tracks_loaded([first, second], fetch_args["callback"])
+
+    view._create_local_playlist_from_tracks.assert_called_once_with(
+        [first, second], "黄霄雲"
+    )
+
+
+def test_create_playlist_persists_all_tracks_in_library_service(monkeypatch):
+    view = _create_detail_view(logged_in=False)
+    view.load_playlist("remote-1", "精选歌单")
+    tracks = [OnlineTrack(mid="song-1", title="First"), OnlineTrack(mid="song-2", title="Second")]
+    library_service = MagicMock()
+    library_service.create_playlist.return_value = 72
+    library_service.add_track_to_playlist.return_value = True
+    monkeypatch.setattr(
+        "plugins.builtin.qqmusic.lib.online_detail_view.bootstrap",
+        lambda: SimpleNamespace(library_service=library_service),
+    )
+    view._add_online_track_to_library = MagicMock(side_effect=[101, 102])
+    messages = []
+    monkeypatch.setattr(
+        "plugins.builtin.qqmusic.lib.online_detail_view.show_information",
+        lambda parent, title, text: messages.append((title, text)),
+    )
+    monkeypatch.setattr(
+        "plugins.builtin.qqmusic.lib.online_detail_view.t",
+        lambda key: {"success": "Success", "playlist_created_with_tracks":
+                     "Created '{name}' with {count} tracks"}.get(key, key),
+    )
+
+    view._create_local_playlist_from_tracks(tracks, "精选歌单")
+
+    library_service.create_playlist.assert_called_once_with("精选歌单")
+    assert library_service.add_track_to_playlist.call_args_list == [
+        ((72, 101),), ((72, 102),)
+    ]
+    assert "精选歌单" in messages[0][1]
+    assert "2" in messages[0][1]
+
+
+def test_create_playlist_action_only_shows_on_named_artist_and_playlist_pages():
+    view = _create_detail_view(logged_in=False)
+    view.load_album("album-1", "Album")
+    assert view._create_playlist_btn.isHidden()
+
+    view.load_artist("artist-1", "Artist")
+    assert not view._create_playlist_btn.isHidden()
+
+    view.load_playlist("remote-1", "Playlist")
+    assert not view._create_playlist_btn.isHidden()
+
+    view.load_songs_directly([{"mid": "song-1", "title": "Song"}], title="Recommendation")
+    assert view._create_playlist_btn.isHidden()
 
 
 def test_similar_singer_is_rendered_as_clickable_link_and_loads_detail():
