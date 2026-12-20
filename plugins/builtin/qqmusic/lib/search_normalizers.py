@@ -24,7 +24,9 @@ def normalize_song_item(song: Mapping[str, Any]) -> dict[str, Any]:
     else:
         album_name = str(album_info or song.get("albumName", ""))
         album_mid = song.get("albumMid", "")
-    title = song.get("name", "") or song.get("songname", "") or song.get("title", "")
+    # QQ Music uses ``name`` for the base title and ``title`` for version
+    # labels such as "(伴奏)" and "(Live)". Preserve the latter when present.
+    title = song.get("title", "") or song.get("name", "") or song.get("songname", "")
     return {
         "mid": song.get("mid", "") or song.get("songmid", "") or song.get("songMid", ""),
         "name": title,

@@ -77,8 +77,8 @@ class QQMusicOnlineProvider:
     def get_favorites(self) -> list[dict]:
         return self._client.get_favorites()
 
-    def get_artist_detail(self, singer_mid: str) -> dict | None:
-        return self._client.get_artist_detail(singer_mid)
+    def get_artist_detail(self, singer_mid: str, order: int = 1) -> dict | None:
+        return self._client.get_artist_detail(singer_mid, order=order)
 
     def get_artist_albums(self, singer_mid: str, limit: int = 10) -> list[dict]:
         return self._client.get_artist_albums(singer_mid, limit=limit)

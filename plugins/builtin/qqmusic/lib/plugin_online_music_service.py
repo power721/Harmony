@@ -81,12 +81,15 @@ class PluginOnlineMusicService:
         items = self._client_adapter.get_top_list_tracks(top_id)
         return [self._dict_to_track(item) for item in items[:num]]
 
-    def get_artist_detail(self, singer_mid: str, page: int = 1, page_size: int = 50) -> Optional[dict[str, Any]]:
+    def get_artist_detail(self, singer_mid: str, page: int = 1, page_size: int = 50,
+                          order: int = 1) -> Optional[dict[str, Any]]:
         if self._provider and hasattr(self._provider, "get_singer_info_with_follow_status"):
-            detail = self._provider.get_singer_info_with_follow_status(singer_mid, page=page, page_size=page_size)
+            detail = self._provider.get_singer_info_with_follow_status(
+                singer_mid, page=page, page_size=page_size, order=order
+            )
             if detail:
                 return detail
-        return self._client_adapter.get_artist_detail(singer_mid)
+        return self._client_adapter.get_artist_detail(singer_mid, order=order)
 
     def get_artist_albums(self, singer_mid: str, number: int = 30, begin: int = 0) -> dict[str, Any]:
         _ = begin

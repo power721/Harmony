@@ -46,7 +46,7 @@ class QQMusicService:
         normalized = normalize_detail_song(
             {
                 "mid": song_info.get("mid", "") or song_info.get("songmid", ""),
-                "title": song_info.get("name", "") or song_info.get("songname", "") or song_info.get("title", ""),
+                "title": song_info.get("title", "") or song_info.get("name", "") or song_info.get("songname", ""),
                 "singer": song_info.get("singer", []),
                 "album": song_info.get("album", {}),
                 "albumname": song_info.get("albumname", ""),
@@ -720,7 +720,8 @@ class QQMusicService:
             logger.error(f"Get playlist info failed: {e}", exc_info=True)
             return None
 
-    def get_singer_info(self, singer_mid: str, page: int = 1, page_size: int = 50) -> Optional[Dict[str, Any]]:
+    def get_singer_info(self, singer_mid: str, page: int = 1, page_size: int = 50,
+                        order: int = 1) -> Optional[Dict[str, Any]]:
         """
         Get singer information with pagination.
 
@@ -728,6 +729,7 @@ class QQMusicService:
             singer_mid: Singer MID
             page: Page number (1-based)
             page_size: Songs per page
+            order: Song ordering, 1 for popularity and 2 for time
 
         Returns:
             Singer information dictionary or None
@@ -765,7 +767,9 @@ class QQMusicService:
 
             # Get singer's songs using dedicated API
             begin = (page - 1) * page_size
-            songs_result = self.client.get_singer_songs(singer_mid, number=page_size, begin=begin)
+            songs_result = self.client.get_singer_songs(
+                singer_mid, number=page_size, begin=begin, order=order
+            )
 
             if songs_result:
                 # Get total count
@@ -774,15 +778,17 @@ class QQMusicService:
 
                 # Parse songs
                 song_list = songs_result.get('songList', [])
+                returned_page_size = len(song_list)
                 for song in song_list:
                     song_info = song.get('songInfo', song)
                     songs.append(self._build_song_payload(song_info))
+
 
                 logger.info(f"Page {page}: Got {len(songs)} songs for {singer_name}")
 
             # Use actual returned count as page_size for accurate pagination
             # QQ Music API may return fewer songs than requested (max 30)
-            actual_page_size = len(songs) if songs else page_size
+            actual_page_size = returned_page_size if songs_result and songs_result.get('songList') else page_size
 
             return {
                 'mid': basic_info.get('singer_mid', singer_mid),
@@ -800,7 +806,8 @@ class QQMusicService:
             logger.error(f"Get singer info failed: {e}", exc_info=True)
             return None
 
-    def get_singer_info_with_follow_status(self, singer_mid: str, page: int = 1, page_size: int = 50) -> Optional[
+    def get_singer_info_with_follow_status(self, singer_mid: str, page: int = 1,
+                                           page_size: int = 50, order: int = 1) -> Optional[
         Dict[str, Any]]:
         """
         Get singer information with follow status in a single batch request.
@@ -811,6 +818,7 @@ class QQMusicService:
             singer_mid: Singer MID
             page: Page number (1-based)
             page_size: Songs per page
+            order: Song ordering, 1 for popularity and 2 for time
 
         Returns:
             Singer information dictionary with follow_status field, or None
@@ -835,7 +843,7 @@ class QQMusicService:
                     "method": "GetSingerSongList",
                     "param": {
                         "singerMid": singer_mid,
-                        "order": 1,
+                        "order": order,
                         "begin": (page - 1) * page_size,
                         "num": page_size
                     }
@@ -912,15 +920,18 @@ class QQMusicService:
             # Parse songs from req_2
             songs = []
             total_songs = 0
+            returned_page_size = 0
 
             if req_2.get("code") == 0:
                 req_2_data = req_2.get("data", {})
                 song_list = req_2_data.get("songList", [])
                 total_songs = req_2_data.get("totalNum", 0)
+                returned_page_size = len(song_list)
 
                 for song in song_list:
                     song_info = song.get("songInfo", song)
                     songs.append(self._build_song_payload(song_info))
+
 
             # Parse albums from req_3
             albums = []
@@ -964,7 +975,7 @@ class QQMusicService:
                 'albums': albums,
                 'total': total_songs,
                 'page': page,
-                'page_size': len(songs),
+                'page_size': returned_page_size or page_size,
                 'follow_status': follow_status,
             }
 

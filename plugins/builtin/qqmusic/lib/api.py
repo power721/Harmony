@@ -241,10 +241,10 @@ class QQMusicPluginAPI:
 
         return None
 
-    def get_artist_detail(self, singer_mid: str) -> dict | None:
+    def get_artist_detail(self, singer_mid: str, order: int = 1) -> dict | None:
         response = self._context.http.get(
             f"{self.REMOTE_BASE_URL}/singer",
-            params={"mid": singer_mid},
+            params={"mid": singer_mid, "order": order},
             timeout=15,
         )
         data = response.json()

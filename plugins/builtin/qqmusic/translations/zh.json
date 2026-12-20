@@ -141,6 +141,8 @@
   "select_ranking": "选择排行榜",
   "singers": "歌手",
   "songs": "歌曲",
+  "sort_by_popularity": "最热",
+  "sort_by_time": "最新",
   "source_qq": "QQ音乐",
   "success": "成功",
   "switch_to_list_view": "切换到列表视图",

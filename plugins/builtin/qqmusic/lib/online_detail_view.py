@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QHeaderView,
     QAbstractItemView,
+    QComboBox,
     QScrollArea,
     QFrame,
     QMenu,
@@ -53,19 +54,26 @@ class DetailWorker(QThread):
     detail_loaded = Signal(str, object, int)  # (type, data, request_id)
 
     def __init__(self, service: Any, detail_type: str, mid: str,
-                 page: int = 1, page_size: int = 30, request_id: int = 0):
+                 page: int = 1, page_size: int = 30, order: int = 1,
+                 request_id: int = 0):
         super().__init__()
         self._service = service
         self._detail_type = detail_type
         self._mid = mid
         self._page = page
         self._page_size = page_size
+        self._order = order
         self._request_id = request_id
 
     def run(self):
         try:
             if self._detail_type == "artist":
-                data = self._service.get_artist_detail(self._mid, page=self._page, page_size=self._page_size)
+                data = self._service.get_artist_detail(
+                    self._mid,
+                    page=self._page,
+                    page_size=self._page_size,
+                    order=self._order,
+                )
             elif self._detail_type == "album":
                 data = self._service.get_album_detail(self._mid, page=self._page, page_size=self._page_size)
             elif self._detail_type == "playlist":
@@ -148,13 +156,14 @@ class AllTracksWorker(QThread):
     all_tracks_loaded = Signal(list)  # List of OnlineTrack
 
     def __init__(self, service: Any, detail_type: str, mid: str,
-                 total_songs: int, page_size: int = 30):
+                 total_songs: int, page_size: int = 30, order: int = 1):
         super().__init__()
         self._service = service
         self._detail_type = detail_type
         self._mid = mid
         self._total_songs = total_songs
         self._page_size = page_size
+        self._order = order
 
     def run(self):
         """Fetch all tracks from all pages."""
@@ -165,7 +174,12 @@ class AllTracksWorker(QThread):
             for page in range(1, total_pages + 1):
                 # Get detail for this page
                 if self._detail_type == "artist":
-                    data = self._service.get_artist_detail(self._mid, page=page, page_size=self._page_size)
+                    data = self._service.get_artist_detail(
+                        self._mid,
+                        page=page,
+                        page_size=self._page_size,
+                        order=self._order,
+                    )
                 elif self._detail_type == "album":
                     data = self._service.get_album_detail(self._mid, page=page, page_size=self._page_size)
                 elif self._detail_type == "playlist":
@@ -441,6 +455,31 @@ class OnlineDetailView(QWidget):
             background: %highlight_hover%;
         }
     """
+    _STYLE_SORT_COMBO = """
+        QComboBox {
+            background-color: %background%;
+            color: %text%;
+            border: 1px solid %border%;
+            border-radius: 6px;
+            padding: 0 28px 0 10px;
+            min-height: 32px;
+        }
+        QComboBox:hover {
+            background-color: %background_hover%;
+            border-color: %highlight%;
+        }
+        QComboBox::drop-down {
+            border: none;
+            width: 24px;
+        }
+        QComboBox QAbstractItemView {
+            background-color: %background_alt%;
+            color: %text%;
+            border: 1px solid %border%;
+            selection-background-color: %highlight%;
+            selection-color: %background%;
+        }
+    """
     _STYLE_COVER_LABEL = """
         background: %background_alt%;
         border-radius: 8px;
@@ -641,6 +680,7 @@ class OnlineDetailView(QWidget):
         self._albums_append = False  # Flag for append mode
         self._is_faved = False
         self._album_request_id = 0
+        self._song_order = 1  # 1: popularity, 2: release time
 
         # Pagination state
         self._current_page = 1
@@ -918,9 +958,24 @@ class OnlineDetailView(QWidget):
         section_layout.setContentsMargins(0, 0, 0, 0)
         section_layout.setSpacing(8)
 
-        # Section title
+        # Section title and artist-only sort selector
+        songs_header = QWidget()
+        songs_header_layout = QHBoxLayout(songs_header)
+        songs_header_layout.setContentsMargins(0, 0, 0, 0)
         self._songs_title_label = QLabel(t("songs"))
-        section_layout.addWidget(self._songs_title_label)
+        songs_header_layout.addWidget(self._songs_title_label)
+        songs_header_layout.addStretch()
+
+        self._song_sort_combo = QComboBox()
+        self._song_sort_combo.addItem(t("sort_by_popularity"), 1)
+        self._song_sort_combo.addItem(t("sort_by_time"), 2)
+        # The shared QComboBox style has a 32px minimum height. A shorter
+        # fixed height clips the bottom border on some platforms.
+        self._song_sort_combo.setFixedHeight(34)
+        self._song_sort_combo.currentIndexChanged.connect(self._on_song_sort_changed)
+        self._song_sort_combo.hide()
+        songs_header_layout.addWidget(self._song_sort_combo)
+        section_layout.addWidget(songs_header)
 
         # Actions
         actions = self._create_actions()
@@ -1016,6 +1071,9 @@ class OnlineDetailView(QWidget):
         # Songs section
         self._songs_title_label.setStyleSheet(qss(self._STYLE_SONGS_TITLE))
 
+        if hasattr(self, '_song_sort_combo'):
+            self._song_sort_combo.setStyleSheet(qss(self._STYLE_SORT_COMBO))
+
         # Songs table
         self._songs_table.setStyleSheet(qss(self._STYLE_SONGS_TABLE))
 
@@ -1030,6 +1088,11 @@ class OnlineDetailView(QWidget):
         self._use_tracks_list_view = False
         self._mid = mid
         self._current_page = 1  # Reset to first page
+        self._song_order = 1
+        self._song_sort_combo.blockSignals(True)
+        self._song_sort_combo.setCurrentIndex(0)
+        self._song_sort_combo.blockSignals(False)
+        self._song_sort_combo.show()
 
         # Set placeholder info
         self._type_label.setText(t("artist"))
@@ -1057,6 +1120,7 @@ class OnlineDetailView(QWidget):
         self._use_tracks_list_view = False
         self._mid = mid
         self._current_page = 1  # Reset to first page
+        self._song_sort_combo.hide()
 
         # Set placeholder info
         self._type_label.setText(t("album"))
@@ -1084,6 +1148,7 @@ class OnlineDetailView(QWidget):
         self._use_tracks_list_view = False
         self._mid = playlist_id
         self._current_page = 1  # Reset to first page
+        self._song_sort_combo.hide()
 
         self._is_faved = False
         self._update_social_action_visibility()
@@ -1116,6 +1181,7 @@ class OnlineDetailView(QWidget):
         self._mid = ""  # No playlist ID for direct songs
         self._current_page = 1
         self._use_tracks_list_view = True  # Use OnlineTracksListView for recommendations
+        self._song_sort_combo.hide()
 
         # Hide follow/fav buttons for recommendation song lists
         self._update_social_action_visibility()
@@ -1193,6 +1259,7 @@ class OnlineDetailView(QWidget):
             self._mid,
             self._current_page,
             self._page_size,
+            order=self._song_order,
             request_id=current_request_id
         )
         self._detail_worker.detail_loaded.connect(self._on_detail_loaded, Qt.QueuedConnection)
@@ -1348,6 +1415,17 @@ class OnlineDetailView(QWidget):
         if self._current_page < self._total_pages:
             self._current_page += 1
             self._load_detail()
+
+    def _on_song_sort_changed(self, index: int):
+        """Reload the artist song list with the selected QQ Music ordering."""
+        if self._detail_type != "artist" or not self._mid:
+            return
+        order = self._song_sort_combo.itemData(index)
+        if order not in (1, 2) or order == self._song_order:
+            return
+        self._song_order = int(order)
+        self._current_page = 1
+        self._load_detail()
 
     def _load_cover(self, url: str):
         """Load cover image from URL."""
@@ -1899,7 +1977,8 @@ class OnlineDetailView(QWidget):
             detail_type=self._detail_type,
             mid=self._mid,
             total_songs=self._total_songs,
-            page_size=self._page_size
+            page_size=self._page_size,
+            order=self._song_order,
         )
         self._all_tracks_worker.all_tracks_loaded.connect(
             lambda tracks: self._on_all_tracks_loaded(tracks, callback)
@@ -2227,6 +2306,9 @@ class OnlineDetailView(QWidget):
         # Update albums section title
         if hasattr(self, '_albums_title_label'):
             self._albums_title_label.setText(t("albums"))
+        if hasattr(self, '_song_sort_combo'):
+            self._song_sort_combo.setItemText(0, t("sort_by_popularity"))
+            self._song_sort_combo.setItemText(1, t("sort_by_time"))
 
         # Update songs section title
         if hasattr(self, '_songs_title_label'):

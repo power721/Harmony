@@ -348,10 +348,12 @@ class QQMusicPluginClient:
         logger.debug(f"Fallback to get playback url for track {track_id}")
         return self._api.get_playback_url_info(track_id, quality)
 
-    def get_artist_detail(self, singer_mid: str) -> dict | None:
+    def get_artist_detail(self, singer_mid: str, order: int = 1) -> dict | None:
         service = self._get_service()
         if service is not None:
-            detail = service.get_singer_info_with_follow_status(singer_mid, page=1, page_size=30)
+            detail = service.get_singer_info_with_follow_status(
+                singer_mid, page=1, page_size=30, order=order
+            )
             if detail:
                 return {
                     "title": detail.get("name", ""),
@@ -361,7 +363,7 @@ class QQMusicPluginClient:
                     "songs": [normalize_detail_song(item) for item in detail.get("songs", [])],
                     "follow_status": bool(detail.get("follow_status", False)),
                 }
-        return self._api.get_artist_detail(singer_mid)
+        return self._api.get_artist_detail(singer_mid, order=order)
 
     def get_artist_albums(self, singer_mid: str, limit: int = 10) -> list[dict]:
         service = self._get_service()

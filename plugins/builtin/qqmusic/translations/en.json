@@ -141,6 +141,8 @@
   "select_ranking": "Select a ranking",
   "singers": "Singers",
   "songs": "Songs",
+  "sort_by_popularity": "Most played",
+  "sort_by_time": "Latest",
   "source_qq": "QQ Music",
   "success": "Success",
   "switch_to_list_view": "Switch to List View",

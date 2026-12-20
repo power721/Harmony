@@ -577,7 +577,8 @@ class QQMusicClient:
 
         return self._make_request('music.musichallSinger.SingerInfoInter', 'GetSingerDetail', params)
 
-    def get_singer_songs(self, singer_mid: str, number: int = 50, begin: int = 0) -> Dict:
+    def get_singer_songs(self, singer_mid: str, number: int = 50, begin: int = 0,
+                         order: int = 1) -> Dict:
         """
         获取歌手的歌曲列表.
 
@@ -585,13 +586,14 @@ class QQMusicClient:
             singer_mid: 歌手 MID
             number: 返回歌曲数量
             begin: 分页起始位置
+            order: 排序方式，1 为热度，2 为时间
 
         Returns:
             歌曲列表字典，包含 songList 和 totalNum
         """
         params = {
             'singerMid': singer_mid,
-            'order': 1,  # 1 = 按热度排序, 2 = 按时间排序
+            'order': order,
             'number': number,
             'begin': begin,
         }
