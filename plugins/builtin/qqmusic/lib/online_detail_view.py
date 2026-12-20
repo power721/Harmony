@@ -1229,6 +1229,8 @@ class OnlineDetailView(QWidget):
     def load_artist(self, mid: str, name: str = ""):
         """Load artist detail."""
         self._detail_type = "artist"
+        self._fan_count = 0
+        self._similar_label.clear()
         self._use_tracks_list_view = False
         self._mid = mid
         self._current_page = 1  # Reset to first page
@@ -1267,6 +1269,8 @@ class OnlineDetailView(QWidget):
     def load_album(self, mid: str, name: str = "", singer_name: str = ""):
         """Load album detail."""
         self._detail_type = "album"
+        self._fan_count = 0
+        self._similar_label.clear()
         self._use_tracks_list_view = False
         self._mid = mid
         self._current_page = 1  # Reset to first page
@@ -1296,6 +1300,8 @@ class OnlineDetailView(QWidget):
     def load_playlist(self, playlist_id: str, title: str = "", creator: str = ""):
         """Load playlist detail."""
         self._detail_type = "playlist"
+        self._fan_count = 0
+        self._similar_label.clear()
         self._use_tracks_list_view = False
         self._mid = playlist_id
         self._current_page = 1  # Reset to first page
@@ -1330,6 +1336,8 @@ class OnlineDetailView(QWidget):
             cover_url: Cover URL for the song list
         """
         self._detail_type = "playlist"
+        self._fan_count = 0
+        self._similar_label.clear()
         self._mid = ""  # No playlist ID for direct songs
         self._current_page = 1
         self._use_tracks_list_view = True  # Use OnlineTracksListView for recommendations
@@ -1502,30 +1510,20 @@ class OnlineDetailView(QWidget):
         self._raw_tracks = self._parse_songs(songs)
         self._tracks = self._filter_song_versions(self._raw_tracks)
 
-        # Display stats showing loaded vs total songs and album count
-        self._albums_total = data.get("album_count", 0)
-        stats_parts = []
-        if total > len(self._tracks):
-            stats_parts.append(f"{len(self._tracks)} / {total} {t('songs')}")
-        else:
-            stats_parts.append(f"{total} {t('songs')}")
-        if self._albums_total > 0:
-            stats_parts.append(f"{self._albums_total} {t('albums')}")
-        fan_count = int(data.get("fan_count", 0) or 0)
-        if fan_count > 0:
-            stats_parts.append(f"{fan_count:,} {t('fans')}")
-        self._stats_label.setText(" · ".join(stats_parts))
-
-        similar = data.get("similar_singers", [])
-        similar_names = [
-            str(item.get("name", "")).strip()
-            for item in similar
-            if isinstance(item, dict) and str(item.get("name", "")).strip()
-        ]
-        self._similar_label.setText(
-            f"{t('similar_singers')}: {' · '.join(similar_names)}"
-            if similar_names else ""
-        )
+        if self._current_page == 1:
+            self._albums_total = data.get("album_count", 0)
+            self._fan_count = int(data.get("fan_count", 0) or 0)
+            similar = data.get("similar_singers", [])
+            similar_names = [
+                str(item.get("name", "")).strip()
+                for item in similar
+                if isinstance(item, dict) and str(item.get("name", "")).strip()
+            ]
+            self._similar_label.setText(
+                f"{t('similar_singers')}: {' · '.join(similar_names)}"
+                if similar_names else ""
+            )
+        self._update_artist_stats()
 
         # Update follow status from batch request response
         if "follow_status" in data:
@@ -1569,6 +1567,10 @@ class OnlineDetailView(QWidget):
         # Album count
         if self._albums_total > 0:
             stats_parts.append(f"{self._albums_total} {t('albums')}")
+
+        fan_count = getattr(self, "_fan_count", 0)
+        if fan_count > 0:
+            stats_parts.append(f"{fan_count:,} {t('fans')}")
 
         self._stats_label.setText(" · ".join(stats_parts))
 

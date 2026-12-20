@@ -228,3 +228,20 @@ def test_artist_version_filter_refreshes_with_each_page():
     assert [track.mid for track in view._tracks] == ["c"]
     view.load_songs_directly([{"mid": "d", "title": "Recommendation"}])
     assert [track.mid for track in view._tracks] == ["d"]
+
+
+def test_artist_metadata_survives_paging_and_clears_on_navigation():
+    view = _create_detail_view(logged_in=False)
+    view.load_artist("artist-1")
+    view._display_artist_detail({
+        "songs": [], "total": 60, "page_size": 30,
+        "fan_count": 12345, "similar_singers": [{"name": "Similar Artist"}],
+    })
+    view._current_page = 2
+    view._display_artist_detail({"songs": [], "total": 60})
+    view._update_artist_stats()
+    assert "12,345" in view._stats_label.text()
+    assert "Similar Artist" in view._similar_label.text()
+    view.load_album("album-1")
+    assert view._similar_label.text() == ""
+    assert view._fan_count == 0
