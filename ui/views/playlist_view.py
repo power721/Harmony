@@ -422,10 +422,13 @@ class PlaylistView(QWidget):
         if self._current_playlist_id is None:
             return
 
+        playlist = self._playlist_service.get_playlist(self._current_playlist_id)
+        playlist_name = playlist.name if playlist else self._playlist_title.text()
+
         reply = MessageDialog.question(
             self,
             t("delete_playlist"),
-            t("delete_playlist_confirm"),
+            t("delete_playlist_confirm").format(name=playlist_name),
         )
 
         if reply == Yes:

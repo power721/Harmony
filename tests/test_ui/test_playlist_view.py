@@ -17,6 +17,7 @@ from domain.track import Track, TrackSource
 from system.event_bus import EventBus
 from system.theme import ThemeManager
 from ui.views.playlist_view import PlaylistView
+from ui.dialogs.message_dialog import Yes
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -101,6 +102,29 @@ def test_playlist_view_loads_tracks_into_list_view(qapp, mock_theme_config):
 
     assert hasattr(view, "_tracks_list_view")
     assert view._tracks_list_view.row_count() == 2
+
+
+def test_delete_playlist_confirmation_includes_playlist_name(qapp, mock_theme_config, monkeypatch):
+    playlist = Playlist(id=1, name="晚间歌单")
+    view, playlist_service, _, _, _ = _build_playlist_view(
+        mock_theme_config,
+        tree=PlaylistTree(root_playlists=[playlist], folders=[]),
+    )
+    playlist_service.get_playlist.return_value = playlist
+    playlist_service.delete_playlist.return_value = True
+    view._current_playlist_id = playlist.id
+    captured = {}
+
+    def confirm(parent, title, text, *args, **kwargs):
+        captured.update(title=title, text=text)
+        return Yes
+
+    monkeypatch.setattr("ui.views.playlist_view.MessageDialog.question", confirm)
+
+    view._delete_playlist()
+
+    assert "晚间歌单" in captured["text"]
+    playlist_service.delete_playlist.assert_called_once_with(playlist.id)
 
 
 def test_playlist_view_renders_folder_and_root_nodes(qapp, mock_theme_config):

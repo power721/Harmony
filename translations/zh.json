@@ -119,7 +119,7 @@
     "rename_playlist": "重命名播放列表",
     "rename_folder": "重命名文件夹",
     "rename": "📝 重命名",
-    "delete_playlist_confirm": "确定要删除这个播放列表吗？",
+    "delete_playlist_confirm": "确定要删除播放列表「{name}」吗？",
     "delete_folder_confirm": "确定删除这个文件夹吗？其中的播放列表会移动到顶层。",
     "select_playlist_placeholder": "请选择播放列表",
     "remove_from_playlist": "🗑️ 从播放列表移除",
