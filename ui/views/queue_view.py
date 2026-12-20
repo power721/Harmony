@@ -8,7 +8,7 @@ from contextlib import suppress
 from typing import List
 
 from PySide6.QtCore import Qt, Signal, QTimer, QSize, QAbstractListModel, QModelIndex, QRunnable, QThreadPool, QRect, \
-    QItemSelectionModel, QPoint
+    QItemSelectionModel, QPoint, QSortFilterProxyModel
 from PySide6.QtGui import QColor, QPixmap, QPainter, QImage, QCursor
 from PySide6.QtWidgets import (
     QWidget,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QStyle,
     QApplication,
+    QLineEdit,
 )
 
 from domain.playback import PlaybackState
@@ -102,12 +103,10 @@ class QueueTrackModel(QAbstractListModel):
         }
 
     def reset_tracks(self, tracks: list, selected_rows: set = None):
-        self.blockSignals(True)
         self.beginResetModel()
         self._tracks = list(tracks)
         self._selection = set(selected_rows) if selected_rows else set()
         self.endResetModel()
-        self.blockSignals(False)
 
     def set_selection(self, rows: set):
         old = self._selection.copy()
@@ -248,6 +247,31 @@ class QueueTrackModel(QAbstractListModel):
         self.layoutChanged.emit()
         self.rows_moved.emit()
         return True
+
+
+class QueueSearchProxyModel(QSortFilterProxyModel):
+    """Filter queue rows by track title, artist, album, or source details."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.setFilterRole(QueueTrackModel.TrackRole)
+        self._query = ""
+
+    def set_query(self, query: str):
+        self._query = query.strip().casefold()
+        self.invalidate()
+
+    def filterAcceptsRow(self, source_row, source_parent):
+        if not self._query:
+            return True
+        track = self.sourceModel().get_track_at(source_row)
+        if not isinstance(track, dict):
+            return False
+        searchable = " ".join(str(track.get(key, "") or "") for key in (
+            "title", "artist", "album", "source", "path", "album_artist"
+        ))
+        return self._query in searchable.casefold()
 
 
 class CoverLoadWorker(QRunnable):
@@ -566,9 +590,12 @@ class QueueItemDelegate(QStyledItemDelegate):
                 idx = model.index(model.current_index)
                 view = parent._list_view if hasattr(parent, '_list_view') else None
                 if view and idx.isValid():
-                    rect = view.visualRect(idx)
-                    rect.setWidth(self._index_width)
-                    view.viewport().update(rect)
+                    proxy = view.model()
+                    visible_idx = proxy.mapFromSource(idx) if hasattr(proxy, "mapFromSource") else idx
+                    if visible_idx.isValid():
+                        rect = view.visualRect(visible_idx)
+                        rect.setWidth(self._index_width)
+                        view.viewport().update(rect)
 
     def _start_animation(self, row: int):
         """Start playing animation for a row."""
@@ -920,6 +947,13 @@ class QueueView(QWidget):
         self._title_label.setObjectName("queueTitle")
         header_layout.addWidget(self._title_label)
 
+        self._search_input = QLineEdit()
+        self._search_input.setPlaceholderText(t("search_tracks"))
+        self._search_input.setClearButtonEnabled(True)
+        self._search_input.setProperty("variant", "search")
+        self._search_input.setFixedWidth(300)
+        header_layout.addWidget(self._search_input)
+
         header_layout.addStretch()
 
         # Create playlist button
@@ -963,12 +997,15 @@ class QueueView(QWidget):
         self._list_view.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         self._list_view.viewport().installEventFilter(self)
         self._model = QueueTrackModel(self)
+        self._filter_model = QueueSearchProxyModel(self)
+        self._filter_model.setSourceModel(self._model)
         self._delegate = QueueItemDelegate(self)
-        self._list_view.setModel(self._model)
+        self._list_view.setModel(self._filter_model)
         self._list_view.setItemDelegate(self._delegate)
         self._list_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self._list_view.setDragDropMode(QAbstractItemView.InternalMove)
         self._model.rows_moved.connect(self._on_rows_moved)
+        self._search_input.textChanged.connect(self._on_search_text_changed)
         self._list_view.setContextMenuPolicy(Qt.CustomContextMenu)
         self._list_view.customContextMenuRequested.connect(self._show_context_menu)
         self._list_view.doubleClicked.connect(self._on_item_double_clicked)
@@ -1031,6 +1068,23 @@ class QueueView(QWidget):
         # Track playlist size to detect playlist changes
         self._last_playlist_size = 0
 
+    def _on_search_text_changed(self, text: str):
+        self._filter_model.set_query(text)
+        self._list_view.setDragDropMode(
+            QAbstractItemView.NoDragDrop if text.strip() else QAbstractItemView.InternalMove
+        )
+
+    def _source_row(self, proxy_row: int) -> int:
+        source_index = self._filter_model.mapToSource(self._filter_model.index(proxy_row, 0))
+        return source_index.row() if source_index.isValid() else -1
+
+    def _selected_source_rows(self) -> list:
+        return sorted(
+            self._filter_model.mapToSource(index).row()
+            for index in self._list_view.selectionModel().selectedIndexes()
+            if self._filter_model.mapToSource(index).isValid()
+        )
+
     def eventFilter(self, obj, event):
         """Filter events for the list view viewport to handle cover hover."""
         if obj == self._list_view.viewport():
@@ -1049,7 +1103,7 @@ class QueueView(QWidget):
             self._handle_mouse_leave()
             return
 
-        row = index.row()
+        row = self._source_row(index.row())
         rect = self._list_view.visualRect(index)
 
         # Calculate cover rect (matches delegate logic)
@@ -1101,7 +1155,9 @@ class QueueView(QWidget):
         """Handle selection changes to update model."""
         rows = set()
         for index in self._list_view.selectionModel().selectedIndexes():
-            rows.add(index.row())
+            source_index = self._filter_model.mapToSource(index)
+            if source_index.isValid():
+                rows.add(source_index.row())
         self._model.set_selection(rows)
 
     def _initialize_view(self):
@@ -1115,9 +1171,9 @@ class QueueView(QWidget):
         self._last_playlist_size = len(playlist)
 
         # Save current selection
-        selected_rows = self._model.get_selected_rows() if hasattr(self, '_model') else set()
+        selected_rows = self._selected_source_rows() if hasattr(self, '_model') else set()
 
-        # Reset model (blocks signals internally)
+        # Reset model and update the proxy model.
         self._delegate._failed_covers.clear()
         self._list_view.blockSignals(True)
         self._model.reset_tracks(list(playlist), selected_rows=set(selected_rows))
@@ -1131,7 +1187,9 @@ class QueueView(QWidget):
         sm.clearSelection()
         for row in selected_rows:
             if row < self._model.rowCount():
-                sm.select(self._model.index(row), QItemSelectionModel.Select)
+                proxy_index = self._filter_model.mapFromSource(self._model.index(row))
+                if proxy_index.isValid():
+                    sm.select(proxy_index, QItemSelectionModel.Select)
         sm.blockSignals(False)
 
         # Update status
@@ -1200,9 +1258,9 @@ class QueueView(QWidget):
         self._last_playlist_size = len(playlist)
 
         # Save current selection
-        selected_rows = self._model.get_selected_rows()
+        selected_rows = self._selected_source_rows()
 
-        # Reset model (blocks signals internally)
+        # Reset model and update the proxy model.
         self._delegate._failed_covers.clear()
         self._list_view.blockSignals(True)
         self._model.reset_tracks(list(playlist), selected_rows=set(selected_rows))
@@ -1216,7 +1274,9 @@ class QueueView(QWidget):
         sm.clearSelection()
         for row in selected_rows:
             if row < self._model.rowCount():
-                sm.select(self._model.index(row), QItemSelectionModel.Select)
+                proxy_index = self._filter_model.mapFromSource(self._model.index(row))
+                if proxy_index.isValid():
+                    sm.select(proxy_index, QItemSelectionModel.Select)
         sm.blockSignals(False)
 
         # Update status
@@ -1229,6 +1289,7 @@ class QueueView(QWidget):
         """Update UI texts after language change."""
         # Update title
         self._title_label.setText(t("play_queue"))
+        self._search_input.setPlaceholderText(t("search_tracks"))
 
         # Update create playlist button
         self._create_playlist_btn.setText(t("create_playlist"))
@@ -1311,8 +1372,10 @@ class QueueView(QWidget):
         """Scroll to the current playing track."""
         current_index = self._model.current_index
         if 0 <= current_index < self._model.rowCount():
-            model_index = self._model.index(current_index)
-            self._list_view.scrollTo(model_index, QAbstractItemView.PositionAtCenter)
+            source_index = self._model.index(current_index)
+            proxy_index = self._filter_model.mapFromSource(source_index)
+            if proxy_index.isValid():
+                self._list_view.scrollTo(proxy_index, QAbstractItemView.PositionAtCenter)
 
     def _select_track_by_id(self, track_id: int):
         """
@@ -1327,7 +1390,9 @@ class QueueView(QWidget):
                 if track.get("id") == track_id:
                     sm = self._list_view.selectionModel()
                     sm.clearSelection()
-                    sm.select(self._model.index(row), QItemSelectionModel.Select)
+                    proxy_index = self._filter_model.mapFromSource(self._model.index(row))
+                    if proxy_index.isValid():
+                        sm.select(proxy_index, QItemSelectionModel.Select)
                     break
 
     def _on_player_state_changed(self, state: PlaybackState):
@@ -1357,7 +1422,7 @@ class QueueView(QWidget):
 
     def _on_item_double_clicked(self, index):
         """Handle item double click."""
-        self._player.engine.play_at(index.row())
+        self._player.engine.play_at(self._source_row(index.row()))
 
     def _clear_queue(self):
         """Clear the queue."""
@@ -1373,7 +1438,7 @@ class QueueView(QWidget):
 
     def _remove_selected(self):
         """Remove selected tracks from queue."""
-        selected_rows = self._model.get_selected_rows()
+        selected_rows = self._selected_source_rows()
         if not selected_rows:
             return
 
@@ -1409,7 +1474,7 @@ class QueueView(QWidget):
 
     def _play_selected(self):
         """Play the selected track."""
-        selected_rows = self._model.get_selected_rows()
+        selected_rows = self._selected_source_rows()
         if not selected_rows:
             return
 
@@ -1419,7 +1484,7 @@ class QueueView(QWidget):
 
     def _toggle_favorite_selected(self):
         """Toggle favorite status for selected tracks."""
-        selected_rows = self._model.get_selected_rows()
+        selected_rows = self._selected_source_rows()
         if not selected_rows:
             return
 
@@ -1597,7 +1662,7 @@ class QueueView(QWidget):
 
     def _edit_media_info(self):
         """Edit media information for selected track."""
-        selected_rows = self._model.get_selected_rows()
+        selected_rows = self._selected_source_rows()
         if not selected_rows:
             return
 
@@ -1756,7 +1821,7 @@ class QueueView(QWidget):
 
     def _add_selected_to_playlist(self):
         """Add selected tracks to an existing playlist."""
-        selected_rows = self._model.get_selected_rows()
+        selected_rows = self._selected_source_rows()
         if not selected_rows:
             return
 

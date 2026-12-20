@@ -109,6 +109,41 @@ def test_queue_view_refresh_empty():
         assert view._model.rowCount() == 0
 
 
+def test_queue_view_search_filters_queue_tracks():
+    with patch('system.theme.ThemeManager', MockThemeManager):
+        from ui.views.queue_view import QueueView
+
+        tracks = [
+            {"id": 1, "title": "First Song", "artist": "Singer A", "album": "Album A"},
+            {"id": 2, "title": "Second Song", "artist": "Singer B", "album": "Album B"},
+        ]
+        view = QueueView(make_mock_player(playlist=tracks), MagicMock(), MagicMock(), MagicMock())
+        view._refresh_queue()
+
+        view._search_input.setText("singer b")
+
+        assert view._filter_model.rowCount() == 1
+        assert view._filter_model.index(0, 0).data(view._model.TrackRole)["id"] == 2
+
+
+def test_queue_view_search_double_click_plays_original_queue_row():
+    with patch('system.theme.ThemeManager', MockThemeManager):
+        from ui.views.queue_view import QueueView
+
+        tracks = [
+            {"id": 1, "title": "First Song"},
+            {"id": 2, "title": "Second Song"},
+        ]
+        player = make_mock_player(playlist=tracks)
+        view = QueueView(player, MagicMock(), MagicMock(), MagicMock())
+        view._refresh_queue()
+        view._search_input.setText("second")
+
+        view._on_item_double_clicked(view._filter_model.index(0, 0))
+
+        player.engine.play_at.assert_called_once_with(1)
+
+
 def test_queue_view_signals():
     """QueueView should define expected signals."""
     with patch('system.theme.ThemeManager', MockThemeManager):
