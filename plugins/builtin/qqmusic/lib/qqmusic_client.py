@@ -767,6 +767,40 @@ class QQMusicClient:
         data = {"From": 0, "Size": 25}
         return self._make_request('music.playlist.PlaylistSquare', 'GetRecommendFeed', data)
 
+    def get_playlist_category_groups(self) -> Dict:
+        """Fetch the playlist-square category groups and tags."""
+        return self._make_request(
+            "music.playlist.PlaylistSquare", "GetAllTag", {}, use_sign=True
+        )
+
+    def get_playlist_category_content(
+        self,
+        category_id: int,
+        page: int = 0,
+        page_size: int = 20,
+        source: int = 0,
+    ) -> Dict:
+        """Fetch one batch of playlists for a QQ Music category."""
+        music_id = str((self.credential or {}).get("musicid", "0") or "0")
+        if int(source) == 1:
+            module = "music.playlist.AiPlCategory"
+            method = "get_ai_category_content"
+        else:
+            module = "music.playlist.PlayListCategory"
+            method = "get_category_content"
+        return self._make_request(
+            module,
+            method,
+            {
+                "caller": music_id,
+                "category_id": int(category_id),
+                "size": int(page_size),
+                "page": int(page),
+                "use_page": 1,
+            },
+            use_sign=True,
+        )
+
     def get_recommend_newsong(self) -> Dict:
         """获取推荐新歌数据."""
         data = {"type": 5}

@@ -12,6 +12,7 @@ from .qqmusic_client import QQMusicClient
 from .search_normalizers import (
     normalize_artist_item,
     normalize_detail_song,
+    normalize_playlist_item,
     normalize_top_list_track,
 )
 
@@ -53,6 +54,8 @@ class QQMusicService:
                 "albummid": song_info.get("albummid", ""),
                 "interval": song_info.get("interval", 0) or song_info.get("duration", 0),
                 "mv": song_info.get("mv", {}),
+                "pay": song_info.get("pay", {}),
+                "pay_play": song_info.get("pay_play", 0),
             }
         )
         singers = song_info.get("singer", [])
@@ -80,6 +83,7 @@ class QQMusicService:
             "albummid": normalized["album_mid"],
             "albumname": normalized["album"],
             "interval": normalized["duration"],
+            "pay_play": normalized["pay_play"],
             "mv_id": normalized.get("mv_id", ""),
         }
 
@@ -1570,6 +1574,43 @@ class QQMusicService:
         except Exception as e:
             logger.error(f"Get recommend songlist failed: {e}", exc_info=True)
             return []
+
+    def get_playlist_category_groups(self) -> List[Dict[str, Any]]:
+        """Return the live category groups used by QQ Music's playlist square."""
+        try:
+            result = self.client.get_playlist_category_groups()
+            groups = result.get("v_group", []) if isinstance(result, dict) else []
+            return [group for group in groups if isinstance(group, dict)]
+        except Exception as e:
+            logger.error("Get playlist category groups failed: %s", e, exc_info=True)
+            return []
+
+    def get_playlist_category_content(
+        self,
+        category_id: int,
+        page: int = 0,
+        page_size: int = 20,
+        source: int = 0,
+    ) -> Dict[str, Any]:
+        """Return normalized playlists and the total count for one category."""
+        try:
+            result = self.client.get_playlist_category_content(
+                category_id, page=page, page_size=page_size, source=source
+            )
+            content = result.get("content", {}) if isinstance(result, dict) else {}
+            raw_items = content.get("v_item", []) if isinstance(content, dict) else []
+            playlists = []
+            for entry in raw_items:
+                if not isinstance(entry, dict):
+                    continue
+                basic = entry.get("basic", entry)
+                if isinstance(basic, dict):
+                    playlists.append(normalize_playlist_item(basic))
+            total = int(content.get("total_cnt", len(playlists)) or len(playlists))
+            return {"playlists": playlists, "total": total}
+        except Exception as e:
+            logger.error("Get playlist category content failed: %s", e, exc_info=True)
+            return {"playlists": [], "total": 0}
 
     def get_recommend_newsong(self) -> List[Dict[str, Any]]:
         """

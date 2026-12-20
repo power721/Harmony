@@ -313,6 +313,7 @@ class RecommendSection(QWidget):
         super().__init__(parent)
         self._cards: List[RecommendCard] = []
         self._custom_title_key = title  # Store translation key, not translated text
+        self._action_widget: Optional[QWidget] = None
         self._setup_ui()
 
         # Register with theme manager
@@ -327,10 +328,16 @@ class RecommendSection(QWidget):
         # Set background style
         self.setStyleSheet("background-color: transparent;")
 
-        # Title
+        # Title and optional section action
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(8)
         self._title_label = QLabel(t(self._custom_title_key) if self._custom_title_key else t("recommendations"))
         self._title_label.setStyleSheet(get_qss(self._STYLE_TEMPLATE))
-        layout.addWidget(self._title_label)
+        title_row.addWidget(self._title_label)
+        title_row.addStretch()
+        layout.addLayout(title_row)
+        self._title_row = title_row
 
         # Scroll area for cards
         self._scroll_area = QScrollArea()
@@ -360,6 +367,20 @@ class RecommendSection(QWidget):
         # Initially hidden
         self.hide()
 
+    def set_action_widget(self, widget: Optional[QWidget]) -> None:
+        """Place a small action beside the section title."""
+        if self._action_widget is not None:
+            self._title_row.removeWidget(self._action_widget)
+            self._action_widget.setParent(None)
+        self._action_widget = widget
+        if widget is None:
+            return
+        self._title_row.addWidget(widget)
+        widget.show()
+        if not self._cards:
+            self._scroll_area.hide()
+        self.show()
+
     def _create_loading_indicator(self) -> QWidget:
         """Create loading indicator."""
         widget = QWidget()
@@ -377,6 +398,7 @@ class RecommendSection(QWidget):
     def show_loading(self, count: int = 5):
         """Show placeholder cards while data is loading."""
         self._loading.hide()
+        self._scroll_area.show()
         self._clear_cards()
 
         placeholder_title = t("loading", "Loading...")
@@ -423,8 +445,14 @@ class RecommendSection(QWidget):
 
         if not recommendations:
             logger.info("No recommendations, hiding section")
-            self.hide()
+            self._scroll_area.hide()
+            if self._action_widget is not None:
+                self.show()
+            else:
+                self.hide()
             return
+
+        self._scroll_area.show()
 
         for rec in recommendations:
             card = RecommendCard(rec)

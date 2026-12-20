@@ -38,6 +38,9 @@ class QQMusicPluginClient:
             return None
         return QQMusicService(credential, http_client=self._context.http)
 
+    def _get_public_service(self) -> QQMusicService:
+        return QQMusicService(self._get_credential(), http_client=self._context.http)
+
     def _can_use_legacy_network(self) -> bool:
         if self._legacy_network_reachable is not None:
             return self._legacy_network_reachable
@@ -319,6 +322,20 @@ class QQMusicPluginClient:
                     )
                 )
         return items
+
+    def get_playlist_category_groups(self) -> list[dict]:
+        return self._get_public_service().get_playlist_category_groups()
+
+    def get_playlist_category_content(
+        self,
+        category_id: int,
+        page: int = 0,
+        page_size: int = 20,
+        source: int = 0,
+    ) -> dict[str, Any]:
+        return self._get_public_service().get_playlist_category_content(
+            category_id, page=page, page_size=page_size, source=source
+        )
 
     def get_favorites(self) -> list[dict]:
         service = self._get_service()

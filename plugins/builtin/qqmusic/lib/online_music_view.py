@@ -7,7 +7,7 @@ import logging
 from typing import Optional, List, Dict, Any
 
 from PySide6.QtCore import Qt, Signal, QThread, QTimer, QStringListModel, QPoint, QEvent, QUrl
-from PySide6.QtGui import QColor, QBrush, QDesktopServices
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QLineEdit,
+    QComboBox,
     QTabBar,
     QTableWidget,
     QTableWidgetItem,
@@ -240,6 +241,48 @@ class RecommendWorker(QThread):
         except Exception as e:
             logger.error(f"Get recommendation {self._recommend_type} failed: {e}")
             self.recommend_ready.emit(self._recommend_type, [])
+
+
+class PlaylistSquareCategoriesWorker(QThread):
+    completed = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, service):
+        super().__init__()
+        self._service = service
+
+    def run(self):
+        try:
+            self.completed.emit(self._service.get_playlist_category_groups())
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class PlaylistSquareWorker(QThread):
+    completed = Signal(int, int, object)
+    failed = Signal(int, str)
+
+    def __init__(
+        self, service, request_id: int, category_id: int, page: int, category_source: int = 0
+    ):
+        super().__init__()
+        self._service = service
+        self._request_id = request_id
+        self._category_id = category_id
+        self._page = page
+        self._category_source = category_source
+
+    def run(self):
+        try:
+            result = self._service.get_playlist_category_content(
+                self._category_id,
+                page=self._page,
+                page_size=20,
+                source=self._category_source,
+            )
+            self.completed.emit(self._request_id, self._page, result)
+        except Exception as exc:
+            self.failed.emit(self._request_id, str(exc))
 
 
 class FavWorker(QThread):
@@ -834,6 +877,19 @@ class OnlineMusicView(QWidget):
         self._recommendations: Dict[str, List[Dict[str, Any]]] = {}
         self._recommendations_loaded = False
 
+        self._playlist_square_categories: list[dict[str, Any]] = []
+        self._playlist_square_categories_loaded = False
+        self._playlist_square_category_id: int | None = None
+        self._playlist_square_category_source = 0
+        self._playlist_square_page_index = 0
+        self._playlist_square_loaded_count = 0
+        self._playlist_square_total = 0
+        self._playlist_square_request_id = 0
+        self._playlist_square_loading = False
+        self._playlist_square_worker: PlaylistSquareWorker | None = None
+        self._playlist_square_workers: list[PlaylistSquareWorker] = []
+        self._playlist_square_categories_worker: PlaylistSquareCategoriesWorker | None = None
+
         # Favorites state
         self._fav_workers: List[FavWorker] = []
         self._fav_loaded = False
@@ -893,6 +949,10 @@ class OnlineMusicView(QWidget):
         # Recommendations section (shown when logged in)
         self._recommend_section = RecommendSection(title="recommendations", parent=self)
         self._recommend_section.recommendation_clicked.connect(self._on_recommendation_clicked)
+        self._playlist_square_btn = QPushButton(t("playlist_square"))
+        self._playlist_square_btn.setCursor(Qt.PointingHandCursor)
+        self._playlist_square_btn.clicked.connect(self._show_playlist_square)
+        self._recommend_section.set_action_widget(self._playlist_square_btn)
         layout.addWidget(self._recommend_section)
 
         # Type tabs (hidden by default)
@@ -910,6 +970,9 @@ class OnlineMusicView(QWidget):
         # Search results page
         self._results_page = self._create_results_page()
         self._stack.addWidget(self._results_page)
+
+        self._playlist_square_page = self._create_playlist_square_page()
+        self._stack.addWidget(self._playlist_square_page)
 
         # Detail view page
         self._detail_view = OnlineDetailView(
@@ -937,6 +1000,43 @@ class OnlineMusicView(QWidget):
         if self._service._has_qqmusic_credential():
             self._load_recommendations()
             self._load_favorites()
+
+    def _create_playlist_square_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setSpacing(8)
+
+        category_row = QHBoxLayout()
+        self._playlist_square_back_btn = QPushButton(t("back_to_music"))
+        self._playlist_square_back_btn.setCursor(Qt.PointingHandCursor)
+        self._playlist_square_back_btn.clicked.connect(self._leave_playlist_square)
+        category_row.addWidget(self._playlist_square_back_btn)
+
+        self._playlist_square_group_combo = QComboBox()
+        self._playlist_square_group_combo.setCursor(Qt.PointingHandCursor)
+        self._playlist_square_group_combo.setMinimumHeight(36)
+        self._playlist_square_group_combo.currentIndexChanged.connect(
+            self._on_playlist_square_group_changed
+        )
+        category_row.addWidget(self._playlist_square_group_combo, 1)
+
+        self._playlist_square_category_combo = QComboBox()
+        self._playlist_square_category_combo.setCursor(Qt.PointingHandCursor)
+        self._playlist_square_category_combo.setMinimumHeight(36)
+        self._playlist_square_category_combo.currentIndexChanged.connect(
+            self._on_playlist_square_category_changed
+        )
+        category_row.addWidget(self._playlist_square_category_combo, 2)
+        layout.addLayout(category_row)
+
+        self._playlist_square_grid = OnlineGridView(data_type="playlist", parent=self)
+        self._playlist_square_grid.item_clicked.connect(self._on_playlist_clicked)
+        self._playlist_square_grid.scroll_near_bottom.connect(
+            self._load_more_playlist_square_items
+        )
+        layout.addWidget(self._playlist_square_grid)
+        return page
 
     def showEvent(self, event):
         """Handle show event - load top lists on first display."""
@@ -1306,17 +1406,19 @@ class OnlineMusicView(QWidget):
         """Create songs table widget."""
         table = QTableWidget()
         table.setObjectName("songsTable")
-        table.setColumnCount(5)
+        table.setColumnCount(6)
         table.setHorizontalHeaderLabels([
-            "#", t("title"), t("artist"), t("album"), t("duration")
+            "#", t("title"), t("artist"), t("album"), t("duration"), "VIP"
         ])
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Fixed)
+        table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Fixed)
         table.setColumnWidth(0, 50)
         table.setColumnWidth(4, 80)
+        table.setColumnWidth(5, 56)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
         table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         table.setAlternatingRowColors(True)
@@ -1444,7 +1546,7 @@ class OnlineMusicView(QWidget):
         self._recommendations = {}
         self._recommend_workers = []
         if hasattr(self, "_recommend_section"):
-            self._recommend_section.hide()
+            self._recommend_section.load_recommendations([])
 
     def _reset_favorites_state(self) -> None:
         """Reset QQ favorites cache and hide stale summary content."""
@@ -1646,6 +1748,8 @@ class OnlineMusicView(QWidget):
             self._recommend_section.load_recommendations(cards)
             # Show recommendations section after loading
             self._recommend_section.show()
+        else:
+            self._recommend_section.load_recommendations([])
 
     def _load_favorites(self):
         """Load user's favorites counts and display 4 summary cards."""
@@ -2728,7 +2832,7 @@ class OnlineMusicView(QWidget):
     def _display_tracks(self, tracks: List[OnlineTrack]):
         """Display tracks in table."""
         self._results_table.setRowCount(len(tracks))
-        self._results_table.setColumnCount(5)
+        self._results_table.setColumnCount(6)
 
         for i, track in enumerate(tracks):
             # Index
@@ -2736,8 +2840,6 @@ class OnlineMusicView(QWidget):
 
             # Title
             title_item = QTableWidgetItem(track.title)
-            if track.is_vip:
-                title_item.setForeground(QBrush(QColor("#ffd700")))
             self._results_table.setItem(i, 1, title_item)
 
             # Artist
@@ -2749,6 +2851,9 @@ class OnlineMusicView(QWidget):
             # Duration
             duration_str = format_duration(track.duration) if track.duration else ""
             self._results_table.setItem(i, 4, QTableWidgetItem(duration_str))
+            vip_item = QTableWidgetItem("VIP" if track.is_vip else "")
+            vip_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._results_table.setItem(i, 5, vip_item)
 
     def _display_artists(self, artists: List[OnlineArtist], is_append: bool = False):
         """Display artists in grid view."""
@@ -2856,6 +2961,8 @@ class OnlineMusicView(QWidget):
                 'page': 'results',
                 'tab': 'playlists' if self._results_stack.currentWidget() == self._playlists_page else 'other'
             })
+        elif current_widget == self._playlist_square_page:
+            self._navigation_stack.append({'page': 'playlist_square'})
         elif current_widget == self._detail_view:
             # Coming from artist detail - push detail state
             self._navigation_stack.append({
@@ -2873,6 +2980,196 @@ class OnlineMusicView(QWidget):
             return
         self._detail_view.load_playlist(playlist_id, playlist_title, playlist_creator)
         self._stack.setCurrentWidget(self._detail_view)
+
+    def _show_playlist_square(self):
+        self._tabs.hide()
+        self._favorites_section.hide()
+        self._recommend_section.hide()
+        self._stack.setCurrentWidget(self._playlist_square_page)
+        if not self._playlist_square_categories_loaded and not self._playlist_square_categories_worker:
+            self._playlist_square_grid.show_loading()
+            self._playlist_square_categories_worker = PlaylistSquareCategoriesWorker(self._service)
+            self._playlist_square_categories_worker.completed.connect(
+                self._on_playlist_square_categories_loaded
+            )
+            self._playlist_square_categories_worker.failed.connect(
+                self._on_playlist_square_categories_failed
+            )
+            self._playlist_square_categories_worker.finished.connect(
+                lambda: setattr(self, "_playlist_square_categories_worker", None)
+            )
+            self._playlist_square_categories_worker.start()
+
+    def _leave_playlist_square(self):
+        self._stack.setCurrentWidget(self._top_list_page)
+        if self._fav_loaded and self._fav_data:
+            self._favorites_section.show()
+        self._recommend_section.show()
+
+    def _on_playlist_square_categories_loaded(self, groups: list):
+        self._playlist_square_categories_loaded = True
+        self._playlist_square_categories = [
+            group for group in groups if isinstance(group, dict)
+        ]
+
+        self._playlist_square_group_combo.blockSignals(True)
+        self._playlist_square_group_combo.clear()
+        for index, group in enumerate(self._playlist_square_categories):
+            name = str(group.get("group_name", "") or "").strip()
+            self._playlist_square_group_combo.addItem(
+                name or t("playlist_square_group_fallback", "分类"), index
+            )
+        self._playlist_square_group_combo.blockSignals(False)
+
+        if not self._playlist_square_categories:
+            self._playlist_square_categories_loaded = False
+            self._playlist_square_grid.clear()
+            self._playlist_square_grid.hide_loading()
+            MessageDialog.warning(self, t("error"), t("playlist_square_categories_failed"))
+            return
+
+        self._on_playlist_square_group_changed(0)
+
+    def _on_playlist_square_categories_failed(self, error: str):
+        self._playlist_square_categories_loaded = False
+        self._playlist_square_grid.hide_loading()
+        MessageDialog.warning(
+            self, t("error"), t("playlist_square_categories_failed") + f": {error}"
+        )
+
+    def _on_playlist_square_group_changed(self, index: int):
+        if index < 0 or index >= len(self._playlist_square_categories):
+            return
+        group = self._playlist_square_categories[index]
+        items = group.get("v_item", [])
+        categories: list[tuple[str, int, int]] = []
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    category_id = int(item.get("id"))
+                except (TypeError, ValueError):
+                    continue
+                try:
+                    category_source = int(item.get("source", 0) or 0)
+                except (TypeError, ValueError):
+                    category_source = 0
+                name = str(item.get("name", "") or "").strip()
+                if name:
+                    categories.append((name, category_id, category_source))
+
+        self._playlist_square_category_combo.blockSignals(True)
+        self._playlist_square_category_combo.clear()
+        for name, category_id, category_source in categories:
+            self._playlist_square_category_combo.addItem(name, category_id)
+            self._playlist_square_category_combo.setItemData(
+                self._playlist_square_category_combo.count() - 1,
+                category_source,
+                Qt.UserRole + 1,
+            )
+        self._playlist_square_category_combo.blockSignals(False)
+
+        if not categories:
+            self._playlist_square_request_id += 1
+            self._playlist_square_loading = False
+            self._playlist_square_category_id = None
+            self._playlist_square_category_source = 0
+            self._playlist_square_grid.clear()
+            self._playlist_square_grid.hide_loading()
+            return
+
+        self._playlist_square_category_id = categories[0][1]
+        self._playlist_square_category_source = categories[0][2]
+        self._load_playlist_square_page(reset=True)
+
+    def _on_playlist_square_category_changed(self, index: int):
+        if index < 0:
+            return
+        category_id = self._playlist_square_category_combo.itemData(index)
+        if category_id is None:
+            return
+        category_id = int(category_id)
+        category_source = int(
+            self._playlist_square_category_combo.itemData(index, Qt.UserRole + 1) or 0
+        )
+        if (
+            category_id == self._playlist_square_category_id
+            and category_source == self._playlist_square_category_source
+            and self._playlist_square_loaded_count
+        ):
+            return
+        self._playlist_square_category_id = category_id
+        self._playlist_square_category_source = category_source
+        self._load_playlist_square_page(reset=True)
+
+    def _load_playlist_square_page(self, *, reset: bool = False):
+        if self._playlist_square_category_id is None:
+            return
+        if reset:
+            self._playlist_square_request_id += 1
+            self._playlist_square_loading = False
+            self._playlist_square_page_index = 0
+            self._playlist_square_total = 0
+            self._playlist_square_loaded_count = 0
+            self._playlist_square_grid.clear()
+        elif self._playlist_square_loading:
+            return
+        elif self._playlist_square_total and self._playlist_square_loaded_count >= self._playlist_square_total:
+            return
+
+        self._playlist_square_loading = True
+        self._playlist_square_request_id += 1
+        request_id = self._playlist_square_request_id
+        page = self._playlist_square_page_index
+        self._playlist_square_grid.show_loading(keep_content=page > 0)
+        worker = PlaylistSquareWorker(
+            self._service,
+            request_id,
+            self._playlist_square_category_id,
+            page,
+            self._playlist_square_category_source,
+        )
+        self._playlist_square_worker = worker
+        self._playlist_square_workers.append(worker)
+        worker.completed.connect(self._on_playlist_square_page_loaded)
+        worker.failed.connect(self._on_playlist_square_page_failed)
+        worker.finished.connect(lambda: self._clear_playlist_square_worker(worker))
+        worker.start()
+
+    def _clear_playlist_square_worker(self, worker: PlaylistSquareWorker):
+        if worker in self._playlist_square_workers:
+            self._playlist_square_workers.remove(worker)
+        if self._playlist_square_worker is worker:
+            self._playlist_square_worker = None
+
+    def _on_playlist_square_page_loaded(self, request_id: int, page: int, result: dict):
+        if request_id != self._playlist_square_request_id:
+            return
+        playlists = result.get("playlists", []) if isinstance(result, dict) else []
+        total = int(result.get("total", 0) or 0) if isinstance(result, dict) else 0
+        if page == 0:
+            self._playlist_square_grid.load_data(playlists)
+        else:
+            self._playlist_square_grid.append_data(playlists)
+        self._playlist_square_loaded_count += len(playlists)
+        self._playlist_square_total = (
+            total if playlists else self._playlist_square_loaded_count
+        )
+        self._playlist_square_page_index = page + 1
+        self._playlist_square_loading = False
+
+    def _on_playlist_square_page_failed(self, request_id: int, error: str):
+        if request_id != self._playlist_square_request_id:
+            return
+        self._playlist_square_loading = False
+        self._playlist_square_grid.hide_loading()
+        MessageDialog.warning(self, t("error"), t("playlist_square_load_failed") + f": {error}")
+
+    def _load_more_playlist_square_items(self):
+        if self._playlist_square_loading or not self._playlist_square_loaded_count:
+            return
+        self._load_playlist_square_page()
 
     def _on_load_more_artists(self):
         """Load more artists."""
@@ -3006,6 +3303,9 @@ class OnlineMusicView(QWidget):
                     self._results_stack.setCurrentWidget(self._albums_page)
                 elif tab == 'playlists':
                     self._results_stack.setCurrentWidget(self._playlists_page)
+                return
+            elif page == 'playlist_square':
+                self._stack.setCurrentWidget(self._playlist_square_page)
                 return
             elif page == 'detail':
                 # Return to previous detail view (e.g., artist detail)
@@ -3517,8 +3817,6 @@ class OnlineMusicView(QWidget):
 
             # Title
             title_item = QTableWidgetItem(song.title)
-            if song.is_vip:
-                title_item.setForeground(QBrush(QColor("#ffd700")))
             self._top_songs_table.setItem(i, 1, title_item)
 
             # Artist
@@ -3530,6 +3828,9 @@ class OnlineMusicView(QWidget):
             # Duration
             duration_str = format_duration(song.duration) if song.duration else ""
             self._top_songs_table.setItem(i, 4, QTableWidgetItem(duration_str))
+            vip_item = QTableWidgetItem("VIP" if song.is_vip else "")
+            vip_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._top_songs_table.setItem(i, 5, vip_item)
 
         # Update list view
         self._ranking_list_view.load_tracks(songs)
@@ -3615,6 +3916,14 @@ class OnlineMusicView(QWidget):
 
         # Update login button
         self._refresh_login_status()
+        if hasattr(self, "_playlist_square_btn"):
+            self._playlist_square_btn.setText(t("playlist_square"))
+        if hasattr(self, "_playlist_square_back_btn"):
+            self._playlist_square_back_btn.setText(t("back_to_music"))
+        if hasattr(self, "_playlist_square_category_combo"):
+            self._playlist_square_category_combo.setToolTip(t("playlist_square_category"))
+        if hasattr(self, "_playlist_square_group_combo"):
+            self._playlist_square_group_combo.setToolTip(t("playlist_square_group"))
 
         # Update type tabs
         if hasattr(self, '_tabs'):
@@ -3662,6 +3971,8 @@ class OnlineMusicView(QWidget):
             self._albums_page.refresh_ui()
         if hasattr(self, '_playlists_page'):
             self._playlists_page.refresh_ui()
+        if hasattr(self, '_playlist_square_grid'):
+            self._playlist_square_grid.refresh_ui()
 
         # Update recommend section
         if hasattr(self, '_recommend_section'):

@@ -1165,17 +1165,19 @@ class OnlineDetailView(QWidget):
         """Create songs table."""
         table = QTableWidget()
         table.setObjectName("detailSongsTable")
-        table.setColumnCount(5)
+        table.setColumnCount(6)
         table.setHorizontalHeaderLabels([
-            "#", t("title"), t("artist"), t("album"), t("duration")
+            "#", t("title"), t("artist"), t("album"), t("duration"), "VIP"
         ])
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Fixed)
+        table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Fixed)
         table.setColumnWidth(0, 50)
         table.setColumnWidth(4, 80)
+        table.setColumnWidth(5, 56)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
         table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         table.setAlternatingRowColors(True)
@@ -1907,6 +1909,7 @@ class OnlineDetailView(QWidget):
                 singer=singers,
                 album=album,
                     duration=song.get("interval", song.get("duration", 0)),
+                    pay_play=self._song_pay_play(song),
                     mv_id=str(
                         (song.get("mv") or {}).get("vid", "")
                         if isinstance(song.get("mv"), dict)
@@ -1916,6 +1919,17 @@ class OnlineDetailView(QWidget):
             tracks.append(track)
 
         return tracks
+
+    @staticmethod
+    def _song_pay_play(song: Dict[str, Any]) -> int:
+        """Read the VIP playback flag from normalized or raw QQ song data."""
+        pay = song.get("pay")
+        value = pay.get("pay_play", 0) if isinstance(pay, dict) else 0
+        value = value or song.get("pay_play", 0)
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
 
     def _display_songs(self, songs: List[OnlineTrack]):
         """Display songs — use list view for album/recommendations, table for playlist/artist."""
@@ -1946,7 +1960,8 @@ class OnlineDetailView(QWidget):
                     self._songs_table.setItem(i, 0, QTableWidgetItem(str(start + i + 1)))
 
                     # Title
-                    self._songs_table.setItem(i, 1, QTableWidgetItem(song.title))
+                    title_item = QTableWidgetItem(song.title)
+                    self._songs_table.setItem(i, 1, title_item)
 
                     # Artist
                     self._songs_table.setItem(i, 2, QTableWidgetItem(song.singer_name))
@@ -1957,6 +1972,9 @@ class OnlineDetailView(QWidget):
                     # Duration
                     duration_str = format_duration(song.duration) if song.duration else ""
                     self._songs_table.setItem(i, 4, QTableWidgetItem(duration_str))
+                    vip_item = QTableWidgetItem("VIP" if song.is_vip else "")
+                    vip_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    self._songs_table.setItem(i, 5, vip_item)
             except Exception as e:
                 logger.error(f"Failed to display songs: {e}", exc_info=True)
 

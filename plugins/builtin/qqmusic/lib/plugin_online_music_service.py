@@ -80,6 +80,26 @@ class PluginOnlineMusicService:
     def get_top_lists(self) -> list[dict[str, Any]]:
         return self._client_adapter.get_top_lists()
 
+    def get_playlist_category_groups(self) -> list[dict[str, Any]]:
+        return self._client_adapter.get_playlist_category_groups()
+
+    def get_playlist_category_content(
+        self,
+        category_id: int,
+        page: int = 0,
+        page_size: int = 20,
+        source: int = 0,
+    ) -> dict[str, Any]:
+        result = self._client_adapter.get_playlist_category_content(
+            category_id, page=page, page_size=page_size, source=source
+        )
+        return {
+            "playlists": [
+                self._dict_to_playlist(item) for item in result.get("playlists", [])
+            ],
+            "total": int(result.get("total", 0) or 0),
+        }
+
     def get_top_list_songs(self, top_id: int, num: int = 100) -> list[OnlineTrack]:
         items = self._client_adapter.get_top_list_tracks(top_id)
         return [self._dict_to_track(item) for item in items[:num]]

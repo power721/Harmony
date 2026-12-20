@@ -260,10 +260,8 @@ class OnlineTracksDelegate(QStyledItemDelegate):
         self._paint_cover(painter, cover_rect, track, row, theme)
         x += self._cover_size + 12
 
-        # Title (with VIP indicator)
+        # VIP tracks use the gold title color without adding text to the title.
         title = track.title or "Unknown"
-        if is_vip:
-            title = f"VIP {title}"
 
         painter.setPen(text_color)
         font.setPixelSize(15)

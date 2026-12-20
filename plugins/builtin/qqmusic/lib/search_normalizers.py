@@ -28,6 +28,17 @@ def _song_metadata(song: Mapping[str, Any]) -> dict[str, Any]:
     return metadata
 
 
+def _pay_play(song: Mapping[str, Any]) -> int:
+    """Read QQ's VIP playback flag from either flattened or nested song data."""
+    pay = song.get("pay")
+    value = pay.get("pay_play", 0) if isinstance(pay, Mapping) else 0
+    value = value or song.get("pay_play", 0)
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def normalize_song_item(song: Mapping[str, Any]) -> dict[str, Any]:
     singer_name = _join_artist_names(song.get("singer")) or str(song.get("singerName", ""))
     album_info = song.get("album", {})
@@ -49,6 +60,7 @@ def normalize_song_item(song: Mapping[str, Any]) -> dict[str, Any]:
         "album": album_name,
         "album_mid": album_mid,
         "duration": song.get("interval", 0) or song.get("duration", 0),
+        "pay_play": _pay_play(song),
         **_song_metadata(song),
     }
 
@@ -69,6 +81,7 @@ def normalize_detail_song(item: Mapping[str, Any]) -> dict[str, Any]:
         "album": album_name,
         "album_mid": album_mid,
         "duration": item.get("interval", item.get("duration", 0)),
+        "pay_play": _pay_play(item),
         **_song_metadata(item),
     }
 
@@ -83,6 +96,7 @@ def normalize_top_list_track(item: Any) -> dict[str, Any]:
             "album": normalized["album"],
             "album_mid": normalized["album_mid"],
             "duration": int(normalized["duration"] or 0),
+            "pay_play": normalized["pay_play"],
         }
     return {
         "mid": getattr(item, "mid", ""),
@@ -120,12 +134,21 @@ def normalize_album_item(item: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def normalize_playlist_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    basic = item.get("basic")
+    if isinstance(basic, Mapping):
+        item = basic
+    creator = item.get("nickname", item.get("creator", ""))
+    if isinstance(creator, Mapping):
+        creator = creator.get("nick", creator.get("name", ""))
+    cover = item.get("logo", item.get("imgurl", item.get("cover_url", item.get("cover", ""))))
+    if isinstance(cover, Mapping):
+        cover = cover.get("default_url") or cover.get("medium_url") or cover.get("big_url") or ""
     return {
-        "id": str(item.get("dissid", item.get("id", ""))),
+        "id": str(item.get("tid", item.get("dissid", item.get("id", "")))),
         "mid": item.get("dissMID", item.get("mid", "")),
         "title": item.get("dissname", item.get("title", "")),
-        "creator": item.get("nickname", item.get("creator", "")),
-        "cover_url": item.get("logo", item.get("imgurl", item.get("cover_url", item.get("cover", "")))),
-        "song_count": item.get("songnum", item.get("song_count", 0)),
-        "play_count": item.get("listennum", item.get("play_count", 0)),
+        "creator": creator,
+        "cover_url": cover,
+        "song_count": item.get("song_cnt", item.get("songnum", item.get("song_count", 0))),
+        "play_count": item.get("play_cnt", item.get("listennum", item.get("play_count", 0))),
     }

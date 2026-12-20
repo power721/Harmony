@@ -441,6 +441,7 @@ class OnlineGridView(QWidget):
 
     item_clicked = Signal(object)
     load_more_requested = Signal()
+    scroll_near_bottom = Signal()
 
     _STYLE_MAIN = """
         background-color: %background%;
@@ -543,6 +544,7 @@ class OnlineGridView(QWidget):
         self._delegate = OnlineItemDelegate(self._data_type, self._list_view)
         self._list_view.setModel(self._model)
         self._list_view.setItemDelegate(self._delegate)
+        self._list_view.verticalScrollBar().valueChanged.connect(self._on_scroll_value_changed)
 
         # Set grid size
         self._list_view.setGridSize(QSize(
@@ -566,6 +568,11 @@ class OnlineGridView(QWidget):
         self._loading = self._create_loading_indicator()
         layout.addWidget(self._loading)
         self._loading.hide()  # Hide initially
+
+    def _on_scroll_value_changed(self, value: int):
+        scrollbar = self._list_view.verticalScrollBar()
+        if scrollbar.maximum() > 0 and value >= scrollbar.maximum() - 48:
+            self.scroll_near_bottom.emit()
 
     def _create_loading_indicator(self) -> QWidget:
         """Create loading indicator."""
@@ -655,10 +662,11 @@ class OnlineGridView(QWidget):
         else:
             self._load_more_btn.hide()
 
-    def show_loading(self):
-        """Show loading indicator."""
+    def show_loading(self, keep_content: bool = False):
+        """Show loading indicator, optionally keeping existing grid content visible."""
         self._loading.show()
-        self._list_view.hide()
+        if not keep_content:
+            self._list_view.hide()
         self._load_more_btn.hide()
 
     def hide_loading(self):
