@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QAbstractItemView,
     QComboBox,
+    QStackedWidget,
     QDialog,
     QListWidget,
     QListWidgetItem,
@@ -33,6 +34,7 @@ from shiboken6 import isValid
 from .i18n import t
 from .models import OnlineTrack, OnlineAlbum, OnlineSinger, AlbumInfo
 from .runtime_bridge import (
+    IconName,
     add_track_ids_to_playlist,
     bootstrap,
     create_online_download_service,
@@ -40,6 +42,7 @@ from .runtime_bridge import (
     current_theme,
     event_bus,
     format_duration,
+    get_icon,
     get_qss,
     image_cache_get,
     image_cache_set,
@@ -809,6 +812,7 @@ class OnlineDetailView(QWidget):
         self._album_request_id = 0
         self._song_order = 1  # 1: popularity, 2: release time
         self._song_version_filter = "all"
+        self._detail_view_mode = "table"
         self._raw_tracks: List[OnlineTrack] = []
 
         # Pagination state
@@ -1131,6 +1135,13 @@ class OnlineDetailView(QWidget):
         self._song_version_combo.currentIndexChanged.connect(self._on_song_version_filter_changed)
         self._song_version_combo.hide()
         songs_header_layout.addWidget(self._song_version_combo)
+        self._detail_view_toggle_btn = QPushButton()
+        self._detail_view_toggle_btn.setFixedSize(32, 32)
+        self._detail_view_toggle_btn.setToolTip(t("toggle_view"))
+        self._detail_view_toggle_btn.setCursor(Qt.PointingHandCursor)
+        self._detail_view_toggle_btn.clicked.connect(self._toggle_detail_view_mode)
+        self._detail_view_toggle_btn.hide()
+        songs_header_layout.addWidget(self._detail_view_toggle_btn)
         section_layout.addWidget(songs_header)
 
         # Actions
@@ -1141,9 +1152,10 @@ class OnlineDetailView(QWidget):
         self._pagination_widget = self._create_pagination()
         section_layout.addWidget(self._pagination_widget)
 
-        # Songs table (for playlist / artist)
+        # Songs table and list (for playlist / artist)
         self._songs_table = self._create_songs_table()
-        section_layout.addWidget(self._songs_table, 1)
+        self._songs_stack = QStackedWidget()
+        self._songs_stack.addWidget(self._songs_table)
 
         # Online tracks list view (for album)
         from .online_tracks_list_view import OnlineTracksListView
@@ -1156,8 +1168,9 @@ class OnlineDetailView(QWidget):
         self._tracks_list_view.favorites_toggle_requested.connect(self._on_list_favorites_toggle)
         self._tracks_list_view.qq_fav_toggle_requested.connect(self._on_list_qq_fav_toggle)
         self._tracks_list_view.download_requested.connect(self._on_list_download_requested)
-        self._tracks_list_view.hide()
-        section_layout.addWidget(self._tracks_list_view, 1)
+        self._songs_stack.addWidget(self._tracks_list_view)
+        section_layout.addWidget(self._songs_stack, 1)
+        self._load_detail_view_mode()
 
         return section
 
@@ -1934,8 +1947,13 @@ class OnlineDetailView(QWidget):
     def _display_songs(self, songs: List[OnlineTrack]):
         """Display songs — use list view for album/recommendations, table for playlist/artist."""
         if self._detail_type == "album" or self._use_tracks_list_view:
-            self._songs_table.hide()
-            self._tracks_list_view.show()
+            if hasattr(self, "_detail_view_toggle_btn"):
+                self._detail_view_toggle_btn.hide()
+            if hasattr(self, "_songs_stack"):
+                self._songs_stack.setCurrentWidget(self._tracks_list_view)
+            else:
+                self._songs_table.hide()
+                self._tracks_list_view.show()
             mids = []
             seen = set()
             for song in songs:
@@ -1949,8 +1967,13 @@ class OnlineDetailView(QWidget):
                 qq_favorite_mids = self._service.get_song_favorite_mids(mids)
             self._tracks_list_view.load_tracks(songs, qq_favorite_mids=qq_favorite_mids)
         else:
-            self._tracks_list_view.hide()
-            self._songs_table.show()
+            if hasattr(self, "_detail_view_toggle_btn"):
+                self._detail_view_toggle_btn.show()
+            if hasattr(self, "_songs_stack"):
+                self._songs_stack.setCurrentIndex(0 if self._detail_view_mode == "table" else 1)
+            else:
+                self._tracks_list_view.hide()
+                self._songs_table.show()
             try:
                 self._songs_table.setRowCount(len(songs))
                 start = (self._current_page - 1) * self._page_size
@@ -1975,8 +1998,31 @@ class OnlineDetailView(QWidget):
                     vip_item = QTableWidgetItem("VIP" if song.is_vip else "")
                     vip_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     self._songs_table.setItem(i, 5, vip_item)
+                self._tracks_list_view.load_tracks(songs)
             except Exception as e:
                 logger.error(f"Failed to display songs: {e}", exc_info=True)
+
+    def _load_detail_view_mode(self):
+        self._detail_view_mode = (
+            self._config.get("view/qqmusic_detail_view_mode", "table") if self._config else "table"
+        )
+        self._update_detail_view_toggle_icon()
+
+    def _toggle_detail_view_mode(self):
+        self._detail_view_mode = "list" if self._detail_view_mode == "table" else "table"
+        if self._config:
+            self._config.set("view/qqmusic_detail_view_mode", self._detail_view_mode)
+        self._update_detail_view_toggle_icon()
+        self._songs_stack.setCurrentIndex(0 if self._detail_view_mode == "table" else 1)
+
+    def _update_detail_view_toggle_icon(self):
+        theme = current_theme()
+        if self._detail_view_mode == "list":
+            self._detail_view_toggle_btn.setIcon(get_icon(IconName.GRID, theme.text_secondary))
+            self._detail_view_toggle_btn.setToolTip(t("switch_to_table_view"))
+        else:
+            self._detail_view_toggle_btn.setIcon(get_icon(IconName.LIST, theme.text_secondary))
+            self._detail_view_toggle_btn.setToolTip(t("switch_to_list_view"))
 
     def _load_artist_albums(self, append: bool = False):
         """Load artist albums in background.
@@ -2686,6 +2732,8 @@ class OnlineDetailView(QWidget):
         # Update songs section title
         if hasattr(self, '_songs_title_label'):
             self._songs_title_label.setText(t("songs"))
+        if hasattr(self, "_detail_view_toggle_btn"):
+            self._update_detail_view_toggle_icon()
         if hasattr(self, '_similar_label'):
             self._render_similar_singers()
 

@@ -1352,12 +1352,20 @@ class OnlineMusicView(QWidget):
         header_layout.addWidget(self._results_info)
         header_layout.addStretch()
 
+        self._search_view_toggle_btn = QPushButton()
+        self._search_view_toggle_btn.setFixedSize(32, 32)
+        self._search_view_toggle_btn.setToolTip(t("toggle_view"))
+        self._search_view_toggle_btn.setCursor(Qt.PointingHandCursor)
+        self._search_view_toggle_btn.clicked.connect(self._toggle_search_view_mode)
+        self._search_view_toggle_btn.hide()
+        header_layout.addWidget(self._search_view_toggle_btn)
+
         layout.addWidget(header_widget)
 
         # Stacked widget for different result types
         self._results_stack = QStackedWidget()
 
-        # Songs page - table view
+        # Songs page - table and list views
         self._songs_page = self._create_songs_result_page()
         self._results_stack.addWidget(self._songs_page)
 
@@ -1396,9 +1404,22 @@ class OnlineMusicView(QWidget):
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        # Results table
+        # Results table and list
         self._results_table = self._create_songs_table()
-        layout.addWidget(self._results_table)
+        self._search_songs_stack = QStackedWidget()
+        self._search_songs_stack.addWidget(self._results_table)
+        self._search_tracks_list_view = OnlineTracksListView()
+        self._search_tracks_list_view.track_activated.connect(self._on_search_list_track_activated)
+        self._search_tracks_list_view.play_requested.connect(self._play_selected_tracks)
+        self._search_tracks_list_view.insert_to_queue_requested.connect(self._insert_selected_to_queue)
+        self._search_tracks_list_view.add_to_queue_requested.connect(self._add_selected_to_queue)
+        self._search_tracks_list_view.add_to_playlist_requested.connect(self._add_selected_to_playlist)
+        self._search_tracks_list_view.favorites_toggle_requested.connect(self._on_search_favorites_toggle)
+        self._search_tracks_list_view.download_requested.connect(self._download_selected_tracks)
+        self._search_tracks_list_view.favorite_toggled.connect(self._on_search_favorite_toggled)
+        self._search_songs_stack.addWidget(self._search_tracks_list_view)
+        layout.addWidget(self._search_songs_stack)
+        self._load_search_view_mode()
 
         return widget
 
@@ -2763,10 +2784,14 @@ class OnlineMusicView(QWidget):
         self._is_top_list_view = False  # Now viewing search results
 
         if self._current_search_type == SearchType.SONG:
+            if hasattr(self, "_search_view_toggle_btn"):
+                self._search_view_toggle_btn.show()
             self._current_tracks = result.tracks
             self._display_tracks(result.tracks)
             self._results_stack.setCurrentWidget(self._songs_page)
         elif self._current_search_type == SearchType.MV:
+            if hasattr(self, "_search_view_toggle_btn"):
+                self._search_view_toggle_btn.hide()
             self._extra_results.clear()
             items = result.videos
             for entry in items:
@@ -2782,14 +2807,20 @@ class OnlineMusicView(QWidget):
                 self._extra_results.addItem(item)
             self._results_stack.setCurrentWidget(self._extra_results)
         elif self._current_search_type == SearchType.SINGER:
+            if hasattr(self, "_search_view_toggle_btn"):
+                self._search_view_toggle_btn.hide()
             self._grid_total = result.total
             self._display_artists(result.artists, is_append=False)
             self._results_stack.setCurrentWidget(self._singers_page)
         elif self._current_search_type == SearchType.ALBUM:
+            if hasattr(self, "_search_view_toggle_btn"):
+                self._search_view_toggle_btn.hide()
             self._grid_total = result.total
             self._display_albums(result.albums, is_append=False)
             self._results_stack.setCurrentWidget(self._albums_page)
         elif self._current_search_type == SearchType.PLAYLIST:
+            if hasattr(self, "_search_view_toggle_btn"):
+                self._search_view_toggle_btn.hide()
             self._grid_total = result.total
             self._display_playlists(result.playlists, is_append=False)
             self._results_stack.setCurrentWidget(self._playlists_page)
@@ -2854,6 +2885,42 @@ class OnlineMusicView(QWidget):
             vip_item = QTableWidgetItem("VIP" if track.is_vip else "")
             vip_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self._results_table.setItem(i, 5, vip_item)
+
+        self._search_tracks_list_view.load_tracks(tracks)
+
+    def _load_search_view_mode(self):
+        view_mode = self._config.get("view/qqmusic_search_view_mode", "table") if self._config else "table"
+        self._update_search_view_toggle_icon()
+        self._search_songs_stack.setCurrentIndex(0 if view_mode == "table" else 1)
+
+    def _toggle_search_view_mode(self):
+        current = self._config.get("view/qqmusic_search_view_mode", "table") if self._config else "table"
+        new_mode = "list" if current == "table" else "table"
+        if self._config:
+            self._config.set("view/qqmusic_search_view_mode", new_mode)
+        self._update_search_view_toggle_icon()
+        self._search_songs_stack.setCurrentIndex(0 if new_mode == "table" else 1)
+
+    def _update_search_view_toggle_icon(self):
+        mode = self._config.get("view/qqmusic_search_view_mode", "table") if self._config else "table"
+        theme = current_theme()
+        if mode == "list":
+            icon = get_icon(IconName.GRID, theme.text_secondary)
+            self._search_view_toggle_btn.setToolTip(t("switch_to_table_view"))
+        else:
+            icon = get_icon(IconName.LIST, theme.text_secondary)
+            self._search_view_toggle_btn.setToolTip(t("switch_to_list_view"))
+        self._search_view_toggle_btn.setIcon(icon)
+
+    def _on_search_list_track_activated(self, track):
+        self._play_current_tracks_from_track(track)
+
+    def _on_search_favorite_toggled(self, track, is_favorite: bool):
+        self._on_ranking_favorite_toggled(track, is_favorite, self._search_tracks_list_view)
+
+    def _on_search_favorites_toggle(self, tracks: list, all_favorited: bool):
+        for track in tracks:
+            self._on_search_favorite_toggled(track, not all_favorited)
 
     def _display_artists(self, artists: List[OnlineArtist], is_append: bool = False):
         """Display artists in grid view."""
@@ -3869,7 +3936,7 @@ class OnlineMusicView(QWidget):
         logger.info(f"Ranking track activated: {track.title}")
         self._play_current_tracks_from_track(track)
 
-    def _on_ranking_favorite_toggled(self, track, is_favorite: bool):
+    def _on_ranking_favorite_toggled(self, track, is_favorite: bool, list_view=None):
         """Handle favorite toggle from ranking list view star click."""
         if not track:
             return
@@ -3877,20 +3944,21 @@ class OnlineMusicView(QWidget):
         if current_bootstrap is None:
             return
         favorites_service = current_bootstrap.favorites_service
+        list_view = list_view or self._ranking_list_view
 
         if is_favorite:
             track_id = self._add_online_track_to_library(track)
             if track_id:
                 favorites_service.add_favorite(track_id=track_id)
-                self._ranking_list_view.set_track_favorite(track.mid, True)
+                list_view.set_track_favorite(track.mid, True)
         else:
             library_track = current_bootstrap.library_service.get_track_by_cloud_file_id(track.mid)
             if library_track:
                 favorites_service.remove_favorite(track_id=library_track.id)
-                self._ranking_list_view.set_track_favorite(track.mid, False)
+                list_view.set_track_favorite(track.mid, False)
             else:
                 favorites_service.remove_favorite(cloud_file_id=track.mid)
-                self._ranking_list_view.set_track_favorite(track.mid, False)
+                list_view.set_track_favorite(track.mid, False)
 
     def _on_ranking_favorites_toggle(self, tracks: list, all_favorited: bool):
         """Handle favorite toggle from ranking list view context menu."""
@@ -3942,6 +4010,8 @@ class OnlineMusicView(QWidget):
                 header.model().setHeaderData(2, Qt.Horizontal, t("artist"))
                 header.model().setHeaderData(3, Qt.Horizontal, t("album"))
                 header.model().setHeaderData(4, Qt.Horizontal, t("duration"))
+        if hasattr(self, "_search_view_toggle_btn"):
+            self._update_search_view_toggle_icon()
         if hasattr(self, '_top_songs_table'):
             header = self._top_songs_table.horizontalHeader()
             if header.count() >= 5:
