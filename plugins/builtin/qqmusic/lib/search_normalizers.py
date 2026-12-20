@@ -36,6 +36,11 @@ def normalize_song_item(song: Mapping[str, Any]) -> dict[str, Any]:
         "album": album_name,
         "album_mid": album_mid,
         "duration": song.get("interval", 0) or song.get("duration", 0),
+        "mv_id": str(
+            (song.get("mv") or {}).get("vid", "")
+            if isinstance(song.get("mv"), Mapping)
+            else song.get("mv_id", song.get("vid", ""))
+        ),
     }
 
 
@@ -55,6 +60,11 @@ def normalize_detail_song(item: Mapping[str, Any]) -> dict[str, Any]:
         "album": album_name,
         "album_mid": album_mid,
         "duration": item.get("interval", item.get("duration", 0)),
+        "mv_id": str(
+            (item.get("mv") or {}).get("vid", "")
+            if isinstance(item.get("mv"), Mapping)
+            else item.get("mv_id", item.get("vid", ""))
+        ),
     }
 
 

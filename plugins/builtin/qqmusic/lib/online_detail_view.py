@@ -7,8 +7,8 @@ import logging
 import re
 from typing import Optional, List, Dict, Any
 
-from PySide6.QtCore import Qt, Signal, QThread, QRect, QTimer
-from PySide6.QtGui import QColor, QPixmap, QPainter, QFont
+from PySide6.QtCore import Qt, Signal, QThread, QRect, QTimer, QUrl
+from PySide6.QtGui import QColor, QPixmap, QPainter, QFont, QDesktopServices
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -229,11 +229,16 @@ class AllTracksWorker(QThread):
                 track = OnlineTrack(
                     mid=song.get("mid", ""),
                     id=song.get("id"),
-                    title=song.get("name", song.get("title", "")),
+                    title=song.get("title", song.get("name", "")),
                     singer=singers,
                     album=album,
                     duration=song.get("interval", song.get("duration", 0)),
-                    pay_play=song.get("pay_play", 0)
+                    pay_play=song.get("pay_play", 0),
+                    mv_id=str(
+                        (song.get("mv") or {}).get("vid", "")
+                        if isinstance(song.get("mv"), dict)
+                        else song.get("mv_id", song.get("vid", ""))
+                    ),
                 )
                 tracks.append(track)
             except Exception as e:
@@ -1692,10 +1697,15 @@ class OnlineDetailView(QWidget):
             track = OnlineTrack(
                 mid=song.get("mid", song.get("songmid", song.get("songMid", ""))),
                 id=song.get("id", song.get("songid", song.get("songId"))),
-                title=song.get("name", song.get("songname", song.get("songName", song.get("title", "")))),
+                    title=song.get("title", song.get("name", song.get("songname", song.get("songName", "")))),
                 singer=singers,
                 album=album,
-                duration=song.get("interval", song.get("duration", 0))
+                    duration=song.get("interval", song.get("duration", 0)),
+                    mv_id=str(
+                        (song.get("mv") or {}).get("vid", "")
+                        if isinstance(song.get("mv"), dict)
+                        else song.get("mv_id", song.get("vid", ""))
+                    )
             )
             tracks.append(track)
 
@@ -2105,6 +2115,10 @@ class OnlineDetailView(QWidget):
             add_to_favorites_action.triggered.connect(lambda: self._add_track_to_favorites(track))
             add_to_playlist_action.triggered.connect(lambda: self._add_track_to_playlist(track))
             download_action.triggered.connect(lambda: self._download_track(track))
+            if track.mv_id:
+                menu.addSeparator()
+                mv_action = menu.addAction(t("open_mv"))
+                mv_action.triggered.connect(lambda: self._open_mv(track))
         else:
             play_action.triggered.connect(lambda: self._play_tracks(selected_tracks))
             insert_action.triggered.connect(lambda: self._insert_tracks_to_queue(selected_tracks))
@@ -2114,6 +2128,11 @@ class OnlineDetailView(QWidget):
             download_action.triggered.connect(lambda: self._download_tracks(selected_tracks))
 
         menu.exec(self._songs_table.viewport().mapToGlobal(pos))
+
+    def _open_mv(self, track: OnlineTrack):
+        """Open the QQ Music MV page for a track when one is available."""
+        if track.mv_id:
+            QDesktopServices.openUrl(QUrl(f"https://y.qq.com/n/ryqq/mv/{track.mv_id}"))
 
     def _on_track_activated(self, track: OnlineTrack):
         """Handle track double click from list view."""

@@ -3270,7 +3270,17 @@ class OnlineMusicView(QWidget):
         download_action = menu.addAction(t("download"))
         download_action.triggered.connect(lambda: self._download_selected_tracks(tracks))
 
+        if len(tracks) == 1 and tracks[0].mv_id:
+            menu.addSeparator()
+            mv_action = menu.addAction(t("open_mv"))
+            mv_action.triggered.connect(lambda: self._open_mv(tracks[0]))
+
         menu.exec(table.viewport().mapToGlobal(pos))
+
+    def _open_mv(self, track: OnlineTrack):
+        """Open the QQ Music MV page for a track when one is available."""
+        if track.mv_id:
+            QDesktopServices.openUrl(QUrl(f"https://y.qq.com/n/ryqq/mv/{track.mv_id}"))
 
     def _download_selected_tracks(self, tracks: List[OnlineTrack]):
         """Download selected tracks."""

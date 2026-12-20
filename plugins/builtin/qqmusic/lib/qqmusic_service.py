@@ -52,6 +52,7 @@ class QQMusicService:
                 "albumname": song_info.get("albumname", ""),
                 "albummid": song_info.get("albummid", ""),
                 "interval": song_info.get("interval", 0) or song_info.get("duration", 0),
+                "mv": song_info.get("mv", {}),
             }
         )
         singers = song_info.get("singer", [])
@@ -79,6 +80,7 @@ class QQMusicService:
             "albummid": normalized["album_mid"],
             "albumname": normalized["album"],
             "interval": normalized["duration"],
+            "mv_id": normalized.get("mv_id", ""),
         }
 
     def is_credential_expired(self) -> bool:

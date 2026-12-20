@@ -202,6 +202,7 @@ class PluginOnlineMusicService:
             ),
             duration=int(float(item.get("duration", 0) or 0)),
             pay_play=int(item.get("pay_play", 0) or 0),
+            mv_id=str(item.get("mv_id", item.get("vid", "")) or ""),
         )
 
     @staticmethod
