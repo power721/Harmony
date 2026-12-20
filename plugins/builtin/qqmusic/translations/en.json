@@ -157,6 +157,7 @@
   "success": "Success",
   "playlist_created_with_tracks": "Created playlist '{name}' with {count} tracks",
   "no_valid_tracks": "No valid tracks to add to the playlist.",
+  "create_playlist": "Create Playlist",
   "switch_to_list_view": "Switch to List View",
   "switch_to_table_view": "Switch to Table View",
   "ten_thousand": "",

@@ -306,18 +306,19 @@ def test_create_playlist_persists_all_tracks_in_library_service(
 
 
 @pytest.mark.parametrize(
-    ("language", "expected"),
+    ("language", "expected", "button_text"),
     [
-        ("en", "Created playlist 'Songs' with 3 tracks"),
-        ("zh", "已创建播放列表「Songs」，包含 3 首歌曲"),
+        ("en", "Created playlist 'Songs' with 3 tracks", "Create Playlist"),
+        ("zh", "已创建播放列表「Songs」，包含 3 首歌曲", "创建播放列表"),
     ],
 )
 def test_create_playlist_success_message_is_translated(
-    language, expected, plugin_translation_language
+    language, expected, button_text, plugin_translation_language
 ):
     plugin_translation_language(language)
     assert plugin_i18n.t("playlist_created_with_tracks").format(name="Songs", count=3) == expected
     assert plugin_i18n.t("no_valid_tracks") != "no_valid_tracks"
+    assert plugin_i18n.t("create_playlist") == button_text
 
 
 def test_create_playlist_action_only_shows_on_named_artist_and_playlist_pages():

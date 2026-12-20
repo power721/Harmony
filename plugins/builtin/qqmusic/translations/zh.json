@@ -157,6 +157,7 @@
   "success": "成功",
   "playlist_created_with_tracks": "已创建播放列表「{name}」，包含 {count} 首歌曲",
   "no_valid_tracks": "没有可添加到播放列表的有效歌曲。",
+  "create_playlist": "创建播放列表",
   "switch_to_list_view": "切换到列表视图",
   "switch_to_table_view": "切换到表格视图",
   "ten_thousand": "万",
