@@ -34,11 +34,11 @@ class OnlineTrack:
     mid: str = ""  # Song MID (unique identifier)
     id: Optional[int] = None  # Song ID (optional)
     title: str = ""
-    mv_id: str = ""  # QQ Music MV video ID, when available
     singer: List[OnlineSinger] = field(default_factory=list)
     album: Optional[AlbumInfo] = None
     duration: int = 0  # Duration in seconds
     pay_play: int = 0  # 1 if requires VIP/payment
+    mv_id: str = ""  # QQ Music MV video ID, when available
 
     @property
     def singer_name(self) -> str:

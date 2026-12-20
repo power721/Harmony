@@ -15,6 +15,19 @@ def _join_artist_names(value: Any) -> str:
     return str(value or "")
 
 
+def _song_metadata(song: Mapping[str, Any]) -> dict[str, Any]:
+    metadata = {}
+    song_id = song.get("id") or song.get("songid")
+    if song_id:
+        metadata["id"] = song_id
+    mv = song.get("mv")
+    vid = (mv.get("vid") if isinstance(mv, Mapping) else None)
+    vid = vid or song.get("mv_id") or song.get("vid")
+    if vid:
+        metadata["mv_id"] = str(vid)
+    return metadata
+
+
 def normalize_song_item(song: Mapping[str, Any]) -> dict[str, Any]:
     singer_name = _join_artist_names(song.get("singer")) or str(song.get("singerName", ""))
     album_info = song.get("album", {})
@@ -36,11 +49,7 @@ def normalize_song_item(song: Mapping[str, Any]) -> dict[str, Any]:
         "album": album_name,
         "album_mid": album_mid,
         "duration": song.get("interval", 0) or song.get("duration", 0),
-        "mv_id": str(
-            (song.get("mv") or {}).get("vid", "")
-            if isinstance(song.get("mv"), Mapping)
-            else song.get("mv_id", song.get("vid", ""))
-        ),
+        **_song_metadata(song),
     }
 
 
@@ -60,11 +69,7 @@ def normalize_detail_song(item: Mapping[str, Any]) -> dict[str, Any]:
         "album": album_name,
         "album_mid": album_mid,
         "duration": item.get("interval", item.get("duration", 0)),
-        "mv_id": str(
-            (item.get("mv") or {}).get("vid", "")
-            if isinstance(item.get("mv"), Mapping)
-            else item.get("mv_id", item.get("vid", ""))
-        ),
+        **_song_metadata(item),
     }
 
 

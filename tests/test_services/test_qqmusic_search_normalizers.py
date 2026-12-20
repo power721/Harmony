@@ -79,3 +79,13 @@ def test_normalize_artist_album_and_playlist_items():
     assert artist["mid"] == "artist-1"
     assert album["mid"] == "album-1"
     assert playlist["id"] == "3"
+
+
+def test_song_normalizers_preserve_comment_and_video_identifiers():
+    for normalize in (normalize_song_item, normalize_detail_song):
+        result = normalize({"songid": 123, "title": "Song (Live)",
+                            "mv": {"vid": "video-1"}})
+        assert result["id"] == 123
+        assert result["mv_id"] == "video-1"
+        assert result["title"] == "Song (Live)"
+        assert normalize({"mv": {}, "vid": "fallback"})["mv_id"] == "fallback"
