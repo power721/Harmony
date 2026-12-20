@@ -168,7 +168,7 @@ class QQMusicCommentsDialog(QDialog):
             user = comment.get("user", t("unknown"))
             likes = comment.get("likes", 0)
             text = comment.get("text", "")
-            self._list.addItem(QListWidgetItem(f"{user} · {likes}\n{text}"))
+            self._list.addItem(QListWidgetItem(f"{user} · ♥ {likes}\n{text}"))
         self._page_label.setText(str(self._page))
         self._has_next_page = bool(comments) and self._page * 20 < self._total
 

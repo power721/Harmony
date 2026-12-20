@@ -37,3 +37,18 @@ def test_comments_wait_for_worker_before_closing(qtbot, action):
         release.set()
         if dialog._worker is not None:
             dialog._worker.wait(3000)
+
+
+def test_comments_show_heart_before_like_count(qtbot):
+    bind_test_context()
+
+    def comments(*args, **kwargs):
+        return {'comments': [{'user': 'Listener', 'text': 'Hello', 'likes': 12}], 'total': 1}
+
+    dialog = QQMusicCommentsDialog(SimpleNamespace(get_song_comments=comments),
+                                   OnlineTrack(id=123, title='Song'))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitUntil(lambda: dialog._worker is None)
+
+    assert dialog._list.item(0).text() == "Listener · ♥ 12\nHello"
