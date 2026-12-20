@@ -80,6 +80,9 @@ class QQMusicPluginClient:
             return False
         key_by_type = {
             "song": "tracks",
+            "lyric": "tracks",
+            "mv": "videos",
+            "user": "users",
             "singer": "artists",
             "album": "albums",
             "playlist": "playlists",
@@ -121,7 +124,7 @@ class QQMusicPluginClient:
 
         root = self._extract_legacy_search_root(raw_data)
         meta = raw_data.get("meta", {}) if isinstance(raw_data.get("meta"), dict) else {}
-        if search_type == "song":
+        if search_type in {"song", "lyric"}:
             items = self._extract_legacy_song_items(root)
             total = (
                 self._extract_total(meta)
@@ -131,6 +134,13 @@ class QQMusicPluginClient:
             return {
                 "tracks": [self._normalize_legacy_song_item(item) for item in items if isinstance(item, dict)],
                 "total": int(total or 0),
+            }
+
+        if search_type in {"mv", "user"}:
+            items = self._extract_legacy_section_items(root, search_type, f"item_{search_type}")
+            return {
+                "videos" if search_type == "mv" else "users": items,
+                "total": self._extract_total(meta) or len(items),
             }
 
         if search_type == "singer":

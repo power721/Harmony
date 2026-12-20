@@ -56,7 +56,10 @@ class PluginOnlineMusicService:
             page_size=page_size,
             total=int(payload.get("total", 0) or 0),
         )
-        if search_type == "song":
+        if search_type in {"mv", "user"}:
+            result.videos = payload.get("videos", [])
+            result.users = payload.get("users", [])
+        elif search_type in {"song", "lyric"}:
             result.tracks = [self._dict_to_track(item) for item in payload.get("tracks", [])]
             if result.total <= 0:
                 result.total = len(result.tracks)

@@ -161,5 +161,8 @@
   "title": "标题",
   "toggle_view": "切换视图",
   "tracks": "首歌曲",
-  "view_details": "🔍 查看详情"
+  "view_details": "🔍 查看详情",
+  "music_videos": "MV",
+  "lyric_search": "歌词",
+  "users": "用户"
 }

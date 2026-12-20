@@ -1149,6 +1149,9 @@ class OnlineMusicView(QWidget):
         tabs.addTab(t("singers"))
         tabs.addTab(t("albums"))
         tabs.addTab(t("playlists"))
+        tabs.addTab(t("music_videos"))
+        tabs.addTab(t("lyric_search"))
+        tabs.addTab(t("users"))
 
         tabs.currentChanged.connect(self._on_tab_changed)
 
@@ -1278,6 +1281,9 @@ class OnlineMusicView(QWidget):
         self._playlists_page.load_more_requested.connect(self._on_load_more_playlists)
         self._results_stack.addWidget(self._playlists_page)
 
+        self._extra_results = QListWidget()
+        self._extra_results.itemDoubleClicked.connect(self._open_extra_result)
+        self._results_stack.addWidget(self._extra_results)
         layout.addWidget(self._results_stack)
 
         # Pagination (only for songs)
@@ -2654,10 +2660,21 @@ class OnlineMusicView(QWidget):
         self._stack.setCurrentWidget(self._results_page)
         self._is_top_list_view = False  # Now viewing search results
 
-        if self._current_search_type == SearchType.SONG:
+        if self._current_search_type in {SearchType.SONG, SearchType.LYRIC}:
             self._current_tracks = result.tracks
             self._display_tracks(result.tracks)
             self._results_stack.setCurrentWidget(self._songs_page)
+        elif self._current_search_type in {SearchType.MV, SearchType.USER}:
+            self._extra_results.clear()
+            items = result.videos if self._current_search_type == SearchType.MV else result.users
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                title = entry.get("title") or entry.get("name") or entry.get("nick") or ""
+                item = QListWidgetItem(self._service._clean_text(title))
+                item.setData(Qt.UserRole, entry)
+                self._extra_results.addItem(item)
+            self._results_stack.setCurrentWidget(self._extra_results)
         elif self._current_search_type == SearchType.SINGER:
             self._grid_total = result.total
             self._display_artists(result.artists, is_append=False)
@@ -2679,13 +2696,26 @@ class OnlineMusicView(QWidget):
         # Update pagination (only for songs)
         self._page_label.setText(str(self._current_page))
         self._prev_btn.setEnabled(self._current_page > 1)
-        self._next_btn.setEnabled(len(result.tracks) == 30)
+        count = len(getattr(result, "videos", []) or getattr(result, "users", []) or result.tracks)
+        self._next_btn.setEnabled(self._current_page * 30 < result.total if result.total else count == 30)
 
         # Hide pagination for non-song results
-        if self._current_search_type != SearchType.SONG:
+        if self._current_search_type not in {SearchType.SONG, SearchType.LYRIC, SearchType.MV, SearchType.USER}:
             self._prev_btn.parentWidget().hide()
         else:
             self._prev_btn.parentWidget().show()
+
+    def _open_extra_result(self, item):
+        entry = item.data(Qt.UserRole) or {}
+        if self._current_search_type == SearchType.MV:
+            identifier = str(entry.get("vid") or entry.get("v_id") or "")
+            url = QUrl("https://y.qq.com/n/ryqq/mv/")
+        else:
+            identifier = str(entry.get("uin") or entry.get("encrypt_uin") or "")
+            url = QUrl("https://y.qq.com/n/ryqq/profile/")
+        if identifier:
+            url.setPath(url.path() + identifier)
+            QDesktopServices.openUrl(url)
 
     def _on_search_failed(self, error: str, request_id: int | None = None):
         """Handle search failure."""
@@ -2766,6 +2796,9 @@ class OnlineMusicView(QWidget):
             1: SearchType.SINGER,
             2: SearchType.ALBUM,
             3: SearchType.PLAYLIST,
+            4: SearchType.MV,
+            5: SearchType.LYRIC,
+            6: SearchType.USER,
         }
         self._current_search_type = type_map.get(index, SearchType.SONG)
 
@@ -3591,6 +3624,9 @@ class OnlineMusicView(QWidget):
             self._tabs.setTabText(1, t("singers"))
             self._tabs.setTabText(2, t("albums"))
             self._tabs.setTabText(3, t("playlists"))
+            self._tabs.setTabText(4, t("music_videos"))
+            self._tabs.setTabText(5, t("lyric_search"))
+            self._tabs.setTabText(6, t("users"))
 
         # Update table headers for both tables
         if hasattr(self, '_results_table'):

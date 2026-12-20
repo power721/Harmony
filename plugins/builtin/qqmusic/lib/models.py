@@ -127,6 +127,8 @@ class SearchResult:
     artists: List[OnlineArtist] = field(default_factory=list)
     albums: List[OnlineAlbum] = field(default_factory=list)
     playlists: List[OnlinePlaylist] = field(default_factory=list)
+    videos: list[dict] = field(default_factory=list)
+    users: list[dict] = field(default_factory=list)
 
 
 class SearchType:
@@ -136,3 +138,6 @@ class SearchType:
     SINGER = "singer"
     ALBUM = "album"
     PLAYLIST = "playlist"
+    MV = "mv"
+    LYRIC = "lyric"
+    USER = "user"

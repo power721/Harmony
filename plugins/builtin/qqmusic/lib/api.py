@@ -61,7 +61,9 @@ class QQMusicPluginAPI:
         if not isinstance(items, list):
             items = []
         total = self._extract_search_total(data, payload, items)
-        if search_type == "song":
+        if search_type in {"mv", "user"}:
+            return {"videos" if search_type == "mv" else "users": items, "total": total}
+        if search_type in {"song", "lyric"}:
             return {
                 "tracks": [normalize_song_item(song) for song in items[:limit]],
                 "total": total,
