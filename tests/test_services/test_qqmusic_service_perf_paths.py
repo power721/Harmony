@@ -127,6 +127,7 @@ def test_get_top_list_songs_uses_shared_top_list_normalizer():
             "album": "Album 1",
             "album_mid": "album-1",
             "duration": 180,
+            "pay_play": 0,
         }
     ]
 
@@ -145,6 +146,7 @@ def test_get_my_fav_songs_preserves_song_id_for_unfavorite_actions():
                         "singer": [{"name": "Singer 1"}],
                         "album": {"name": "Album 1", "mid": "album-1"},
                         "interval": 180,
+                        "pay": {"pay_play": 1},
                     }
                 }
             ]
@@ -162,6 +164,7 @@ def test_get_my_fav_songs_preserves_song_id_for_unfavorite_actions():
             "album": "Album 1",
             "album_mid": "album-1",
             "duration": 180,
+            "pay_play": 1,
             "cover_url": "https://y.gtimg.cn/music/photo_new/T002R300x300M000album-1.jpg",
         }
     ]

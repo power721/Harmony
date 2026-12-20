@@ -363,6 +363,7 @@ def test_online_music_view_show_fav_songs_in_table_preserves_song_id():
             "album": "Album 1",
             "album_mid": "album-1",
             "duration": 180,
+            "pay_play": 1,
             "cover_url": "https://cover",
         }])
 
@@ -378,6 +379,7 @@ def test_online_music_view_show_fav_songs_in_table_preserves_song_id():
             "singer": [{"mid": "", "name": "Singer 1"}],
             "album": {"mid": "album-1", "name": "Album 1"},
             "interval": 180,
+            "pay_play": 1,
         }
     ]
     assert title == "fav_songs"

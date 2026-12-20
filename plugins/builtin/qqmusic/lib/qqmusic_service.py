@@ -1182,6 +1182,13 @@ class QQMusicService:
                     singer_name = ""
                 album_info = song_info.get("album", {})
                 album_name = album_info.get("name", "") if isinstance(album_info, dict) else ""
+                pay_info = song_info.get("pay", {})
+                pay_play = pay_info.get("pay_play", 0) if isinstance(pay_info, dict) else 0
+                pay_play = pay_play or song_info.get("pay_play", 0)
+                try:
+                    pay_play = int(pay_play or 0)
+                except (TypeError, ValueError):
+                    pay_play = 0
                 tracks.append({
                     "id": song_info.get("songid") or song_info.get("id"),
                     "mid": song_info.get("songmid", "") or song_info.get("mid", ""),
@@ -1190,6 +1197,7 @@ class QQMusicService:
                     "album": album_name,
                     "album_mid": album_info.get("mid", "") if isinstance(album_info, dict) else "",
                     "duration": song_info.get("interval", 0) or 0,
+                    "pay_play": pay_play,
                     "cover_url": (f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{album_info.get('mid', '')}.jpg"
                                   if isinstance(album_info, dict) and album_info.get("mid") else ""),
                 })

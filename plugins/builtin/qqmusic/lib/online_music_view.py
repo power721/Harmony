@@ -2205,6 +2205,7 @@ class OnlineMusicView(QWidget):
                     "name": t_data.get("album", ""),
                 },
                 "interval": t_data.get("duration", 0),
+                "pay_play": t_data.get("pay_play", 0),
             }
             songs.append(song)
             # Use first song's cover
