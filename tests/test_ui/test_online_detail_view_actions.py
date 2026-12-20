@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 from system.theme import ThemeManager
 from plugins.builtin.qqmusic.lib.online_detail_view import OnlineDetailView
 from plugins.builtin.qqmusic.lib.models import OnlineTrack
+from plugins.builtin.qqmusic.lib import i18n as plugin_i18n
 from tests.test_plugins.qqmusic_test_context import bind_test_context
 
 
@@ -27,6 +28,13 @@ def _init_theme_manager():
     config = MagicMock()
     config.get.return_value = "dark"
     ThemeManager.instance(config)
+
+
+@pytest.fixture
+def plugin_translation_language():
+    previous_language = plugin_i18n.get_language()
+    yield plugin_i18n.set_language
+    plugin_i18n.set_language(previous_language)
 
 
 def _create_detail_view(*, logged_in: bool) -> OnlineDetailView:
@@ -268,7 +276,10 @@ def test_create_playlist_uses_current_singer_name_and_all_tracks(qapp, monkeypat
     )
 
 
-def test_create_playlist_persists_all_tracks_in_library_service(monkeypatch):
+def test_create_playlist_persists_all_tracks_in_library_service(
+    monkeypatch, plugin_translation_language
+):
+    plugin_translation_language("en")
     view = _create_detail_view(logged_in=False)
     view.load_playlist("remote-1", "精选歌单")
     tracks = [OnlineTrack(mid="song-1", title="First"), OnlineTrack(mid="song-2", title="Second")]
@@ -285,20 +296,28 @@ def test_create_playlist_persists_all_tracks_in_library_service(monkeypatch):
         "plugins.builtin.qqmusic.lib.online_detail_view.show_information",
         lambda parent, title, text: messages.append((title, text)),
     )
-    monkeypatch.setattr(
-        "plugins.builtin.qqmusic.lib.online_detail_view.t",
-        lambda key: {"success": "Success", "playlist_created_with_tracks":
-                     "Created '{name}' with {count} tracks"}.get(key, key),
-    )
-
     view._create_local_playlist_from_tracks(tracks, "精选歌单")
 
     library_service.create_playlist.assert_called_once_with("精选歌单")
     assert library_service.add_track_to_playlist.call_args_list == [
         ((72, 101),), ((72, 102),)
     ]
-    assert "精选歌单" in messages[0][1]
-    assert "2" in messages[0][1]
+    assert messages[0][1] == "Created playlist '精选歌单' with 2 tracks"
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en", "Created playlist 'Songs' with 3 tracks"),
+        ("zh", "已创建播放列表「Songs」，包含 3 首歌曲"),
+    ],
+)
+def test_create_playlist_success_message_is_translated(
+    language, expected, plugin_translation_language
+):
+    plugin_translation_language(language)
+    assert plugin_i18n.t("playlist_created_with_tracks").format(name="Songs", count=3) == expected
+    assert plugin_i18n.t("no_valid_tracks") != "no_valid_tracks"
 
 
 def test_create_playlist_action_only_shows_on_named_artist_and_playlist_pages():

@@ -155,6 +155,8 @@
   "source_qq": "QQ Music",
   "unknown": "Unknown",
   "success": "Success",
+  "playlist_created_with_tracks": "Created playlist '{name}' with {count} tracks",
+  "no_valid_tracks": "No valid tracks to add to the playlist.",
   "switch_to_list_view": "Switch to List View",
   "switch_to_table_view": "Switch to Table View",
   "ten_thousand": "",
