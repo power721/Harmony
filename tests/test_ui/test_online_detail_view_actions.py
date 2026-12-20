@@ -257,6 +257,8 @@ def test_similar_singer_is_rendered_as_clickable_link_and_loads_detail():
     })
 
     assert 'href="singer://similar-mid"' in view._similar_label.text()
+    assert 'color: #1db954; text-decoration: none;' in view._similar_label.text()
+    assert 'color: #1db954; text-decoration: none;' in view._similar_label.text()
     assert "Similar Artist" in view._similar_label.text()
 
     view._on_similar_singer_activated("singer://similar-mid")

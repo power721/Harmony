@@ -1543,12 +1543,22 @@ class OnlineDetailView(QWidget):
 
     def _render_similar_singers(self):
         """Render similar singers as links to their artist detail pages."""
+        try:
+            theme = current_theme()
+        except RuntimeError:
+            theme = None
+        link_color = getattr(theme, "highlight", "")
+        link_style = (
+            f' style="color: {html.escape(str(link_color), quote=True)}; '
+            'text-decoration: none;"'
+            if link_color else ""
+        )
         links = []
         for item in getattr(self, "_similar_singers", []):
             mid = str(item.get("mid") or item.get("singer_mid") or item.get("singerMID") or "").strip()
             name = str(item.get("name") or item.get("singer_name") or item.get("singerName") or "").strip()
             if mid and name:
-                links.append(f'<a href="singer://{html.escape(mid, quote=True)}">'
+                links.append(f'<a href="singer://{html.escape(mid, quote=True)}"{link_style}>'
                              f"{html.escape(name)}</a>")
             elif name:
                 links.append(html.escape(name))
