@@ -107,12 +107,25 @@ class PluginOnlineMusicService:
     def get_artist_detail(self, singer_mid: str, page: int = 1, page_size: int = 50,
                           order: int = 1) -> Optional[dict[str, Any]]:
         if self._provider and hasattr(self._provider, "get_singer_info_with_follow_status"):
-            detail = self._provider.get_singer_info_with_follow_status(
-                singer_mid, page=page, page_size=page_size, order=order
-            )
-            if detail:
+            try:
+                detail = self._provider.get_singer_info_with_follow_status(
+                    singer_mid, page=page, page_size=page_size, order=order
+                )
+            except Exception:
+                detail = None
+            if detail and self._has_artist_content(detail):
                 return detail
-        return self._client_adapter.get_artist_detail(singer_mid, order=order)
+        return self._client_adapter.get_artist_detail(
+            singer_mid, page=page, page_size=page_size, order=order
+        )
+
+    @staticmethod
+    def _has_artist_content(detail: dict[str, Any]) -> bool:
+        """Treat a metadata-only batch response as a failed detail load."""
+        return bool(
+            detail.get("songs")
+            or detail.get("albums")
+        )
 
     def get_artist_albums(self, singer_mid: str, number: int = 30, begin: int = 0) -> dict[str, Any]:
         _ = begin

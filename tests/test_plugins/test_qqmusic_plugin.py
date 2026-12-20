@@ -493,7 +493,7 @@ def test_plugin_client_exposes_detail_status_and_qq_actions(monkeypatch):
     service = Mock()
     service.get_singer_info_with_follow_status.return_value = {
         "name": "Singer 1",
-        "songs": [],
+        "songs": [{"mid": "song-1", "title": "Song 1"}],
         "follow_status": True,
     }
     service.get_album_info_with_fav_status.return_value = {
@@ -520,7 +520,10 @@ def test_plugin_client_exposes_detail_status_and_qq_actions(monkeypatch):
     client = QQMusicPluginClient(context)
     monkeypatch.setattr(client, "_can_use_legacy_network", lambda: True)
 
-    assert client.get_artist_detail("artist-1")["follow_status"] is True
+    assert client.get_artist_detail("artist-1", page=2, page_size=10, order=2)["follow_status"] is True
+    service.get_singer_info_with_follow_status.assert_called_once_with(
+        "artist-1", page=2, page_size=10, order=2
+    )
     assert client.get_album_detail("album-1")["is_faved"] is True
     assert client.get_playlist_detail("playlist-1")["is_faved"] is True
     assert client.follow_artist("artist-1") is True
@@ -819,6 +822,43 @@ def test_plugin_online_music_service_converts_singer_payload_to_models(monkeypat
     assert isinstance(result.artists[0], OnlineArtist)
     assert result.artists[0].mid == "artist-mid"
     assert result.artists[0].name == "Artist A"
+
+
+def test_plugin_online_music_service_forwards_artist_paging_to_fallback_adapter():
+    context = Mock()
+    context.settings = Mock()
+    service = PluginOnlineMusicService(context)
+    adapter = Mock()
+    adapter.get_artist_detail.return_value = {"name": "Artist A", "songs": []}
+    service._client_adapter = adapter
+
+    result = service.get_artist_detail("artist-1", page=2, page_size=10, order=2)
+
+    assert result["name"] == "Artist A"
+    adapter.get_artist_detail.assert_called_once_with(
+        "artist-1", page=2, page_size=10, order=2
+    )
+
+
+def test_plugin_online_music_service_falls_back_when_provider_returns_empty_detail():
+    context = Mock()
+    context.settings = Mock()
+    provider = Mock()
+    provider.get_singer_info_with_follow_status.return_value = {
+        "name": "Artist A", "songs": [], "albums": [], "total": 58
+    }
+    service = PluginOnlineMusicService(context, credential_provider=provider)
+    service._client_adapter = Mock()
+    service._client_adapter.get_artist_detail.return_value = {
+        "name": "Artist A", "songs": [{"mid": "song-1"}]
+    }
+
+    result = service.get_artist_detail("artist-1")
+
+    assert result["songs"][0]["mid"] == "song-1"
+    service._client_adapter.get_artist_detail.assert_called_once_with(
+        "artist-1", page=1, page_size=50, order=1
+    )
 
 
 def test_plugin_online_music_service_strips_em_tags_in_search_results(monkeypatch):

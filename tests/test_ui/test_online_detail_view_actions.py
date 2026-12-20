@@ -239,6 +239,25 @@ def test_artist_version_filter_refreshes_with_each_page():
     assert [track.mid for track in view._tracks] == ["d"]
 
 
+def test_artist_sort_and_previous_page_reload_the_requested_page():
+    view = _create_detail_view(logged_in=False)
+    view.load_artist("artist-1")
+    view._load_detail.reset_mock()
+
+    view._current_page = 2
+    view._on_song_sort_changed(1)
+    assert view._song_order == 2
+    assert view._current_page == 1
+    view._load_detail.assert_called_once()
+
+    view._load_detail.reset_mock()
+    view._current_page = 2
+    view._total_pages = 3
+    view._on_prev_page()
+    assert view._current_page == 1
+    view._load_detail.assert_called_once()
+
+
 def test_artist_metadata_survives_paging_and_clears_on_navigation():
     view = _create_detail_view(logged_in=False)
     view.load_artist("artist-1")
@@ -355,3 +374,43 @@ def test_similar_singer_is_rendered_as_clickable_link_and_loads_detail():
     assert view._mid == "similar-mid"
     assert view._name_label.text() == "Similar Artist"
     view._load_detail.assert_called()
+
+
+def test_artist_detail_clears_previous_content_before_empty_response():
+    """A failed/empty second artist response must not leave the first artist visible."""
+    view = _create_detail_view(logged_in=False)
+    view.load_artist("jay-mid", "周杰伦")
+    view._display_artist_detail({
+        "name": "周杰伦",
+        "songs": [{"mid": "jay-song", "title": "Jay Song", "singer": []}],
+        "albums": [{"mid": "jay-album", "name": "Jay Album"}],
+        "total": 1,
+        "page_size": 1,
+        "album_count": 1,
+    })
+    assert view._songs_table.rowCount() == 1
+    assert len(view._album_cards) == 1
+
+    view.load_artist("yang-mid", "杨超越")
+    # The new page is cleared synchronously while the request is in flight.
+    assert view._name_label.text() == "杨超越"
+    assert view._songs_table.rowCount() == 0
+    assert len(view._tracks_list_view._model._tracks) == 0
+    assert len(view._album_cards) == 0
+
+
+def test_artist_detail_accepts_empty_optional_similar_singers_response():
+    """QQ may return null for similar singers while songs are present."""
+    view = _create_detail_view(logged_in=False)
+    view.load_artist("artist-1", "Artist 1")
+
+    view._display_artist_detail({
+        "songs": [{"mid": "song-1", "title": "Song 1"}],
+        "albums": [],
+        "total": 1,
+        "page_size": 30,
+        "similar_singers": None,
+    })
+
+    assert view._songs_table.rowCount() == 1
+    assert view._similar_singers == []

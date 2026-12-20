@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import json
 
 from plugins.builtin.qqmusic.lib.api import QQMusicPluginAPI
 from plugins.builtin.qqmusic.lib.adapter import parse_album_detail
@@ -90,6 +91,55 @@ def test_qqmusic_api_get_artist_detail_returns_detail_view_shape(monkeypatch):
         "album_count": 0,
         "songs": [{"mid": "song-1", "title": "Song 1"}],
     }
+
+
+def test_qqmusic_api_get_artist_detail_reads_ssr_html_when_public_api_has_no_songs():
+    initial_data = {
+        "singerDetail": {
+            "basic_info": {"singer_mid": "artist-1", "name": "Singer 1"},
+            "ex_info": {"desc": "Artist desc"},
+            "albumTotalNum": 1,
+            "songTotalNum": 1,
+            "concernNum": 9,
+        },
+        "songList": [
+            {
+                "mid": "song-1",
+                "name": "Song 1",
+                "singer": [{"name": "Singer 1"}],
+                "album": {"mid": "album-1", "name": "Album 1"},
+                "interval": 180,
+            }
+        ],
+        "albumList": [
+            {"mid": "album-1", "name": "Album 1", "release_time": "2024-01-01"}
+        ],
+        "similarSingerList": [],
+    }
+    calls = []
+
+    def fake_get(url, params=None, timeout=0):
+        del params, timeout
+        calls.append(url)
+        if url.endswith("/singer"):
+            return SimpleNamespace(json=lambda: {"code": 0, "data": {"singer_list": []}})
+        return SimpleNamespace(
+            text=f"<script>window.__INITIAL_DATA__ = {json.dumps(initial_data)}</script>"
+        )
+
+    api = QQMusicPluginAPI(
+        SimpleNamespace(http=SimpleNamespace(get=fake_get), settings=SimpleNamespace(get=lambda *_: ""))
+    )
+
+    detail = api.get_artist_detail("artist-1")
+
+    assert detail["songs"][0]["mid"] == "song-1"
+    assert detail["albums"][0]["mid"] == "album-1"
+    assert detail["total"] == 1
+    assert calls == [
+        "https://music.har01d.cn/api/singer",
+        "https://y.qq.com/n/ryqq_v2/singer/artist-1",
+    ]
 
 
 def test_qqmusic_api_get_album_detail_falls_back_to_song_search_when_songlist_missing():

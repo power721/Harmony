@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Optional
 
 from plugins.builtin.qqmusic.lib.common import parse_quality
@@ -243,30 +245,127 @@ class QQMusicPluginAPI:
 
         return None
 
-    def get_artist_detail(self, singer_mid: str, order: int = 1) -> dict | None:
-        response = self._context.http.get(
-            f"{self.REMOTE_BASE_URL}/singer",
-            params={"mid": singer_mid, "order": order},
-            timeout=15,
-        )
-        data = response.json()
-        if data.get("code") != 0:
+    def get_artist_detail(
+        self,
+        singer_mid: str,
+        order: int = 1,
+        *,
+        page: int = 1,
+        page_size: int = 30,
+    ) -> dict | None:
+        try:
+            response = self._context.http.get(
+                f"{self.REMOTE_BASE_URL}/singer",
+                params={"mid": singer_mid, "order": order},
+                timeout=15,
+            )
+            data = response.json()
+            data_obj = data.get("data", {}) if data.get("code") == 0 else {}
+            singer_list = data_obj.get("singer_list", [])
+            singer = singer_list[0] if singer_list else None
+            if singer:
+                basic_info = singer.get("basic_info", {})
+                title = basic_info.get("name", "")
+                songs = self.search(
+                    title,
+                    search_type="song",
+                    limit=page_size,
+                    page=page,
+                ).get("tracks", [])
+                if songs:
+                    detail = {
+                        "mid": basic_info.get("singer_mid", singer_mid),
+                        "name": title,
+                        "desc": singer.get("ex_info", {}).get("desc", ""),
+                        "avatar": build_artist_cover_url(
+                            basic_info.get("singer_mid", singer_mid), 300
+                        ) or "",
+                        "album_count": int(basic_info.get("album_total", 0) or 0),
+                        "songs": songs,
+                    }
+                    # The mirror may provide songs while omitting the album
+                    # list.  Enrich that response from QQ's embedded page when
+                    # the singer metadata says albums exist.
+                    if detail["album_count"] > 0:
+                        html_detail = self._get_artist_detail_from_html(
+                            singer_mid, page, page_size
+                        )
+                        if html_detail:
+                            detail["albums"] = html_detail.get("albums", [])
+                    return detail
+        except Exception:
+            # The public mirror is optional.  The QQ page contains a usable
+            # server rendered snapshot and is the next fallback.
+            pass
+
+        return self._get_artist_detail_from_html(singer_mid, page, page_size)
+
+    def _get_artist_detail_from_html(
+        self, singer_mid: str, page: int = 1, page_size: int = 30
+    ) -> dict | None:
+        """Read the singer snapshot embedded in QQ Music's SSR HTML page."""
+        try:
+            response = self._context.http.get(
+                f"https://y.qq.com/n/ryqq_v2/singer/{singer_mid}", timeout=15
+            )
+            source = getattr(response, "text", "")
+            match = re.search(
+                r"window\.__INITIAL_DATA__\s*=\s*(\{.*?\})\s*</script>",
+                source,
+                re.DOTALL,
+            )
+            if not match:
+                return None
+            # QQ serializes a few JavaScript undefined values in this object.
+            payload = json.loads(re.sub(r"\bundefined\b", "null", match.group(1)))
+            detail = payload.get("singerDetail", {})
+            basic = detail.get("basic_info", {})
+            songs = payload.get("songList", [])
+            albums = payload.get("albumList", [])
+            start = max(0, page - 1) * page_size
+            page_songs = songs[start:start + page_size]
+            page_albums = albums if page == 1 else []
+            mid = basic.get("singer_mid", singer_mid)
+            name = basic.get("name", "")
+            if not name:
+                return None
+            return {
+                "mid": mid,
+                "name": name,
+                "title": name,
+                "desc": detail.get("ex_info", {}).get("desc", ""),
+                "description": detail.get("ex_info", {}).get("desc", ""),
+                "foreign_name": detail.get("ex_info", {}).get("foreign_name", ""),
+                "birthday": detail.get("ex_info", {}).get("birthday", ""),
+                "avatar": build_artist_cover_url(mid, 300) or "",
+                "album_count": int(detail.get("albumTotalNum", len(albums)) or 0),
+                "albums": [self._normalize_html_album(item) for item in page_albums],
+                "songs": [normalize_song_item(item) for item in page_songs],
+                # The SSR snapshot contains only the first rendered chunk.
+                "total": len(songs),
+                "page": page,
+                "page_size": page_size,
+                "follow_status": bool(detail.get("isfollow", False)),
+                "fan_count": int(detail.get("concernNum", 0) or 0),
+                "similar_singers": payload.get("similarSingerList", []),
+            }
+        except Exception:
             return None
-        data_obj = data.get("data", {})
-        singer_list = data_obj.get("singer_list", [])
-        if not singer_list:
-            return None
-        singer = singer_list[0]
-        basic_info = singer.get("basic_info", {})
-        title = basic_info.get("name", "")
-        songs = self.search(title, search_type="song", limit=30).get("tracks", [])
+
+    @staticmethod
+    def _normalize_html_album(item: dict[str, Any]) -> dict[str, Any]:
+        mid = str(item.get("mid", "") or "")
         return {
-            "mid": basic_info.get("singer_mid", singer_mid),
-            "name": title,
-            "desc": singer.get("ex_info", {}).get("desc", ""),
-            "avatar": build_artist_cover_url(basic_info.get("singer_mid", singer_mid), 300) or "",
-            "album_count": int(basic_info.get("album_total", 0) or 0),
-            "songs": songs,
+            "mid": mid,
+            "id": item.get("id", 0),
+            "name": item.get("name", ""),
+            "cover_url": build_album_cover_url(mid, 300) or "",
+            "singer_name": ", ".join(
+                str(singer.get("name", ""))
+                for singer in item.get("singers", [])
+                if isinstance(singer, dict) and singer.get("name")
+            ),
+            "publish_date": item.get("release_time", ""),
         }
 
     def get_album_detail(self, album_mid: str) -> dict | None:

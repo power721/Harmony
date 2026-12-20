@@ -375,22 +375,53 @@ class QQMusicPluginClient:
         logger.debug(f"Fallback to get playback url for track {track_id}")
         return self._api.get_playback_url_info(track_id, quality)
 
-    def get_artist_detail(self, singer_mid: str, order: int = 1) -> dict | None:
+    def get_artist_detail(
+        self,
+        singer_mid: str,
+        order: int = 1,
+        page: int = 1,
+        page_size: int = 30,
+    ) -> dict | None:
         service = self._get_service()
         if service is not None:
-            detail = service.get_singer_info_with_follow_status(
-                singer_mid, page=1, page_size=30, order=order
-            )
-            if detail:
+            try:
+                detail = service.get_singer_info_with_follow_status(
+                    singer_mid, page=page, page_size=page_size, order=order
+                )
+            except Exception:
+                detail = None
+            if detail and self._has_artist_content(detail):
+                name = detail.get("name", "")
+                description = detail.get("desc", "")
                 return {
-                    "title": detail.get("name", ""),
-                    "description": detail.get("desc", ""),
+                    "mid": detail.get("mid", singer_mid),
+                    "name": name,
+                    "title": name,
+                    "desc": description,
+                    "description": description,
+                    "avatar": detail.get("avatar", ""),
                     "foreign_name": detail.get("foreign_name", ""),
                     "birthday": detail.get("birthday", ""),
                     "songs": [normalize_detail_song(item) for item in detail.get("songs", [])],
+                    "albums": detail.get("albums", []),
+                    "album_count": int(detail.get("album_count", 0) or 0),
+                    "total": int(detail.get("total", 0) or 0),
+                    "page": int(detail.get("page", page) or page),
+                    "page_size": int(detail.get("page_size", page_size) or page_size),
                     "follow_status": bool(detail.get("follow_status", False)),
+                    "fan_count": int(detail.get("fan_count", 0) or 0),
+                    "similar_singers": detail.get("similar_singers", []),
                 }
-        return self._api.get_artist_detail(singer_mid, order=order)
+        return self._api.get_artist_detail(
+            singer_mid, page=page, page_size=page_size, order=order
+        )
+
+    @staticmethod
+    def _has_artist_content(detail: dict[str, Any]) -> bool:
+        return bool(
+            detail.get("songs")
+            or detail.get("albums")
+        )
 
     def get_artist_albums(self, singer_mid: str, limit: int = 10) -> list[dict]:
         service = self._get_service()

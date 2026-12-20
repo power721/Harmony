@@ -92,6 +92,7 @@ class DetailWorker(QThread):
             self.detail_loaded.emit(self._detail_type, data, self._request_id)
         except Exception as e:
             logger.error(f"Failed to load detail: {e}")
+            self.detail_loaded.emit(self._detail_type, None, self._request_id)
 
 
 class CommentsWorker(QThread):
@@ -1258,6 +1259,7 @@ class OnlineDetailView(QWidget):
 
     def load_artist(self, mid: str, name: str = ""):
         """Load artist detail."""
+        self._clear_detail_content()
         self._detail_type = "artist"
         self._tracks = []
         self._total_songs = 0
@@ -1269,6 +1271,8 @@ class OnlineDetailView(QWidget):
         self._use_tracks_list_view = False
         self._mid = mid
         self._current_page = 1  # Reset to first page
+        self._total_pages = 1
+        self._page_size = 30
         self._song_order = 1
         self._song_version_filter = "all"
         self._raw_tracks = []
@@ -1303,6 +1307,7 @@ class OnlineDetailView(QWidget):
 
     def load_album(self, mid: str, name: str = "", singer_name: str = ""):
         """Load album detail."""
+        self._clear_detail_content()
         self._detail_type = "album"
         self._create_playlist_btn.hide()
         self._fan_count = 0
@@ -1311,6 +1316,8 @@ class OnlineDetailView(QWidget):
         self._use_tracks_list_view = False
         self._mid = mid
         self._current_page = 1  # Reset to first page
+        self._total_pages = 1
+        self._page_size = 50
         self._song_sort_combo.hide()
         self._song_version_combo.hide()
 
@@ -1336,6 +1343,7 @@ class OnlineDetailView(QWidget):
 
     def load_playlist(self, playlist_id: str, title: str = "", creator: str = ""):
         """Load playlist detail."""
+        self._clear_detail_content()
         self._detail_type = "playlist"
         self._tracks = []
         self._total_songs = 0
@@ -1347,6 +1355,8 @@ class OnlineDetailView(QWidget):
         self._use_tracks_list_view = False
         self._mid = playlist_id
         self._current_page = 1  # Reset to first page
+        self._total_pages = 1
+        self._page_size = 50
         self._song_sort_combo.hide()
         self._song_version_combo.hide()
 
@@ -1377,6 +1387,7 @@ class OnlineDetailView(QWidget):
             title: Title for the song list
             cover_url: Cover URL for the song list
         """
+        self._clear_detail_content()
         self._detail_type = "playlist"
         self._create_playlist_btn.hide()
         self._fan_count = 0
@@ -1421,6 +1432,35 @@ class OnlineDetailView(QWidget):
 
         # Display songs
         self._display_songs(self._tracks)
+
+    def _clear_detail_content(self):
+        """Clear content from the previous detail before starting a new request."""
+        self._tracks = []
+        self._raw_tracks = []
+        self._total_songs = 0
+        self._total_pages = 1
+        self._albums_loaded = 0
+        self._albums_total = 0
+        self._albums_append = False
+        self._album_request_id = getattr(self, "_album_request_id", 0) + 1
+
+        if hasattr(self, "_songs_table"):
+            self._songs_table.setRowCount(0)
+        if hasattr(self, "_tracks_list_view"):
+            self._tracks_list_view.clear()
+        if hasattr(self, "_pagination_widget"):
+            self._pagination_widget.hide()
+        if hasattr(self, "_create_playlist_btn"):
+            self._create_playlist_btn.setEnabled(False)
+        if hasattr(self, "_load_more_albums_btn"):
+            self._load_more_albums_btn.hide()
+        if hasattr(self, "_albums_section"):
+            self._albums_section.hide()
+        if hasattr(self, "_album_cards") and hasattr(self, "_albums_layout"):
+            for card in self._album_cards:
+                self._albums_layout.removeWidget(card)
+                card.deleteLater()
+            self._album_cards.clear()
 
     def _has_qqmusic_credential(self) -> bool:
         """Return whether QQ Music social actions are available."""
@@ -1485,6 +1525,7 @@ class OnlineDetailView(QWidget):
             return
 
         if not data:
+            self._clear_detail_content()
             self._name_label.setText(t("detail_not_available"))
             self._secondary_label.setText(t("qqmusic_login_required"))
             return
@@ -1538,10 +1579,10 @@ class OnlineDetailView(QWidget):
             self._cover_url = avatar_url
             self._load_cover(avatar_url)
 
-        songs = data.get("songs", [])
-        albums = data.get("albums", [])
+        songs = data.get("songs") or []
+        albums = data.get("albums") or []
         total = data.get("total", len(songs))
-        page_size = data.get("page_size", 50)
+        page_size = data.get("page_size", self._page_size)
 
         # Update pagination state
         # Only update total_songs on first page (API returns accurate total then)
@@ -1559,7 +1600,7 @@ class OnlineDetailView(QWidget):
             self._albums_total = data.get("album_count", 0)
             self._fan_count = int(data.get("fan_count", 0) or 0)
             self._similar_singers = [
-                item for item in data.get("similar_singers", [])
+                item for item in (data.get("similar_singers") or [])
                 if isinstance(item, dict)
                 and str(item.get("name") or item.get("singer_name") or item.get("singerName") or "").strip()
             ]
@@ -1574,7 +1615,14 @@ class OnlineDetailView(QWidget):
         # Update pagination controls
         self._update_pagination()
         self._display_songs(self._tracks)
-        self._on_albums_loaded(albums)
+        # Embedded albums belong to the same detail generation.  Passing the
+        # current request ID keeps them from being discarded after navigation
+        # invalidated an older album request.
+        self._on_albums_loaded(
+            albums,
+            self._albums_total,
+            self._album_request_id,
+        )
 
     def _render_similar_singers(self):
         """Render similar singers as links to their artist detail pages."""
