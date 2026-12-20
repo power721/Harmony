@@ -140,6 +140,13 @@ class QQMusicOnlineProvider:
         except Exception:
             return None
 
+    def get_song_comments(self, song_id: int | str, page: int = 1,
+                          page_size: int = 20) -> dict:
+        service = self._client._get_service()
+        if service is None:
+            return {}
+        return service.get_song_comments(song_id, page=page, page_size=page_size)
+
     def get_cover_url(
         self,
         mid: str | None = None,

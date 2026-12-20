@@ -349,6 +349,10 @@ class QQMusicService:
             logger.error(f"Get lyrics failed: {e}", exc_info=True)
             return {'lyric': None, 'qrc': None, 'trans': None}
 
+    def get_song_comments(self, song_id: int | str, page: int = 1,
+                          page_size: int = 20) -> Dict[str, Any]:
+        return self.client.get_song_comments(song_id, page=page, page_size=page_size)
+
     def get_album_info(self, album_mid: str, page: int = 1, page_size: int = 50) -> Optional[Dict[str, Any]]:
         """
         Get album information with pagination.

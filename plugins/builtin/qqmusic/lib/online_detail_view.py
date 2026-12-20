@@ -20,6 +20,9 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QAbstractItemView,
     QComboBox,
+    QDialog,
+    QListWidget,
+    QListWidgetItem,
     QScrollArea,
     QFrame,
     QMenu,
@@ -84,6 +87,93 @@ class DetailWorker(QThread):
             self.detail_loaded.emit(self._detail_type, data, self._request_id)
         except Exception as e:
             logger.error(f"Failed to load detail: {e}")
+
+
+class CommentsWorker(QThread):
+    comments_loaded = Signal(object)
+
+    def __init__(self, service: Any, song_id: int | str, page: int, parent=None):
+        super().__init__(parent)
+        self._service = service
+        self._song_id = song_id
+        self._page = page
+
+    def run(self):
+        try:
+            self.comments_loaded.emit(
+                self._service.get_song_comments(self._song_id, page=self._page, page_size=20)
+            )
+        except Exception as exc:
+            logger.warning("Failed to load QQ Music comments: %s", exc)
+            self.comments_loaded.emit({})
+
+
+class QQMusicCommentsDialog(QDialog):
+    """Small paginated dialog for QQ Music song comments."""
+
+    def __init__(self, service: Any, track: OnlineTrack, parent=None):
+        super().__init__(parent)
+        self._service = service
+        self._track = track
+        self._page = 1
+        self._total = 0
+        self._worker: Optional[CommentsWorker] = None
+        self.setWindowTitle(f"{t('comments')} · {track.title}")
+        self.resize(620, 460)
+
+        layout = QVBoxLayout(self)
+        self._list = QListWidget()
+        layout.addWidget(self._list)
+
+        controls = QHBoxLayout()
+        self._prev_btn = QPushButton(t("previous_page"))
+        self._prev_btn.clicked.connect(self._previous_page)
+        self._next_btn = QPushButton(t("next_page"))
+        self._next_btn.clicked.connect(self._next_page)
+        self._page_label = QLabel("1")
+        controls.addWidget(self._prev_btn)
+        controls.addWidget(self._page_label)
+        controls.addWidget(self._next_btn)
+        controls.addStretch()
+        close_btn = QPushButton(t("close"))
+        close_btn.clicked.connect(self.close)
+        controls.addWidget(close_btn)
+        layout.addLayout(controls)
+        self._load_page()
+
+    def _load_page(self):
+        self._list.clear()
+        self._list.addItem(t("loading"))
+        self._prev_btn.setEnabled(self._page > 1)
+        self._next_btn.setEnabled(False)
+        self._worker = CommentsWorker(self._service, self._track.id, self._page, self)
+        self._worker.comments_loaded.connect(self._on_comments_loaded)
+        self._worker.start()
+
+    def _on_comments_loaded(self, payload: object):
+        data = payload if isinstance(payload, dict) else {}
+        comments = data.get("comments", [])
+        self._total = int(data.get("total", 0) or 0)
+        self._list.clear()
+        if not comments:
+            self._list.addItem(t("no_comments"))
+        for comment in comments:
+            user = comment.get("user", t("unknown"))
+            likes = comment.get("likes", 0)
+            text = comment.get("text", "")
+            self._list.addItem(QListWidgetItem(f"{user} · {likes}\n{text}"))
+        self._page_label.setText(str(self._page))
+        self._prev_btn.setEnabled(self._page > 1)
+        self._next_btn.setEnabled(bool(comments) and self._page * 20 < self._total)
+
+    def _previous_page(self):
+        if self._page > 1:
+            self._page -= 1
+            self._load_page()
+
+    def _next_page(self):
+        self._page += 1
+        self._load_page()
 
 
 class AlbumListWorker(QThread):
@@ -2119,6 +2209,9 @@ class OnlineDetailView(QWidget):
                 menu.addSeparator()
                 mv_action = menu.addAction(t("open_mv"))
                 mv_action.triggered.connect(lambda: self._open_mv(track))
+            if track.id:
+                comments_action = menu.addAction(t("comments"))
+                comments_action.triggered.connect(lambda: self._show_comments(track))
         else:
             play_action.triggered.connect(lambda: self._play_tracks(selected_tracks))
             insert_action.triggered.connect(lambda: self._insert_tracks_to_queue(selected_tracks))
@@ -2133,6 +2226,11 @@ class OnlineDetailView(QWidget):
         """Open the QQ Music MV page for a track when one is available."""
         if track.mv_id:
             QDesktopServices.openUrl(QUrl(f"https://y.qq.com/n/ryqq/mv/{track.mv_id}"))
+
+    def _show_comments(self, track: OnlineTrack):
+        if track.id:
+            dialog = QQMusicCommentsDialog(self._service, track, self)
+            dialog.exec()
 
     def _on_track_activated(self, track: OnlineTrack):
         """Handle track double click from list view."""

@@ -130,6 +130,14 @@ class PluginOnlineMusicService:
             return self._provider.get_song_detail(song_mid)
         return None
 
+    def get_song_comments(self, song_id: int | str, page: int = 1,
+                          page_size: int = 20) -> dict[str, Any]:
+        if self._provider and hasattr(self._provider, "get_song_comments"):
+            return self._provider.get_song_comments(
+                song_id, page=page, page_size=page_size
+            )
+        return {}
+
     def get_playback_url_info(self, song_mid: str, quality: str = "320") -> Optional[dict[str, Any]]:
         return self._client_adapter.get_playback_url_info(song_mid, quality)
 

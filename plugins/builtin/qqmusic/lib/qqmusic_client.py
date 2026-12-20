@@ -504,6 +504,48 @@ class QQMusicClient:
 
         return lyric_data
 
+    def get_song_comments(self, song_id: int | str, page: int = 1,
+                          page_size: int = 20) -> Dict[str, Any]:
+        """Get paginated QQ Music comments for a song ID."""
+        params = {
+            "biztype": 1,
+            "topid": str(song_id),
+            "cmd": 8,
+            "pagenum": max(page - 1, 0),
+            "pagesize": page_size,
+            "format": "json",
+            "inCharset": "utf8",
+            "outCharset": "utf-8",
+            "notice": 0,
+            "platform": "yqq",
+            "needNewCode": 0,
+        }
+        response = self._http_get(
+            "https://c.y.qq.com/base/fcgi-bin/fcg_global_comment_h5.fcg",
+            params=params,
+            headers={"Referer": "https://y.qq.com/"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        comment = payload.get("comment", {}) if isinstance(payload, dict) else {}
+        raw_comments = comment.get("commentlist", []) if isinstance(comment, dict) else []
+        comments = []
+        for item in raw_comments:
+            if not isinstance(item, dict):
+                continue
+            comments.append({
+                "id": str(item.get("commentid", item.get("rootcommentid", ""))),
+                "user": str(item.get("rootcommentnick", "")).lstrip("@"),
+                "text": str(item.get("rootcommentcontent", "")),
+                "time": item.get("time", 0),
+                "likes": int(item.get("praisenum", 0) or 0),
+            })
+        return {
+            "comments": comments,
+            "total": int(comment.get("commenttotal", len(comments)) or 0),
+        }
+
     def get_album(self, album_mid: str) -> Dict:
         """
         Get album basic information.

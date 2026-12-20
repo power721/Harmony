@@ -36,7 +36,7 @@ from .models import (
     OnlineTrack, OnlineArtist, OnlineAlbum, OnlinePlaylist,
     SearchResult, SearchType,
 )
-from .online_detail_view import OnlineDetailView
+from .online_detail_view import OnlineDetailView, QQMusicCommentsDialog
 from .online_grid_view import OnlineGridView
 from .online_tracks_list_view import OnlineTracksListView
 from .recommend_card import RecommendSection
@@ -3274,6 +3274,9 @@ class OnlineMusicView(QWidget):
             menu.addSeparator()
             mv_action = menu.addAction(t("open_mv"))
             mv_action.triggered.connect(lambda: self._open_mv(tracks[0]))
+        if len(tracks) == 1 and tracks[0].id:
+            comments_action = menu.addAction(t("comments"))
+            comments_action.triggered.connect(lambda: self._show_comments(tracks[0]))
 
         menu.exec(table.viewport().mapToGlobal(pos))
 
@@ -3281,6 +3284,11 @@ class OnlineMusicView(QWidget):
         """Open the QQ Music MV page for a track when one is available."""
         if track.mv_id:
             QDesktopServices.openUrl(QUrl(f"https://y.qq.com/n/ryqq/mv/{track.mv_id}"))
+
+    def _show_comments(self, track: OnlineTrack):
+        if track.id:
+            dialog = QQMusicCommentsDialog(self._service, track, self)
+            dialog.exec()
 
     def _download_selected_tracks(self, tracks: List[OnlineTrack]):
         """Download selected tracks."""
