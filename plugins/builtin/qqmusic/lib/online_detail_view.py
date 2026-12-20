@@ -681,6 +681,8 @@ class OnlineDetailView(QWidget):
         self._is_faved = False
         self._album_request_id = 0
         self._song_order = 1  # 1: popularity, 2: release time
+        self._song_version_filter = "all"
+        self._raw_tracks: List[OnlineTrack] = []
 
         # Pagination state
         self._current_page = 1
@@ -975,6 +977,16 @@ class OnlineDetailView(QWidget):
         self._song_sort_combo.currentIndexChanged.connect(self._on_song_sort_changed)
         self._song_sort_combo.hide()
         songs_header_layout.addWidget(self._song_sort_combo)
+
+        self._song_version_combo = QComboBox()
+        self._song_version_combo.addItem(t("all_versions"), "all")
+        self._song_version_combo.addItem(t("official_versions"), "official")
+        self._song_version_combo.addItem(t("instrumental_versions"), "instrumental")
+        self._song_version_combo.addItem(t("live_versions"), "live")
+        self._song_version_combo.setFixedHeight(34)
+        self._song_version_combo.currentIndexChanged.connect(self._on_song_version_filter_changed)
+        self._song_version_combo.hide()
+        songs_header_layout.addWidget(self._song_version_combo)
         section_layout.addWidget(songs_header)
 
         # Actions
@@ -1073,6 +1085,8 @@ class OnlineDetailView(QWidget):
 
         if hasattr(self, '_song_sort_combo'):
             self._song_sort_combo.setStyleSheet(qss(self._STYLE_SORT_COMBO))
+        if hasattr(self, '_song_version_combo'):
+            self._song_version_combo.setStyleSheet(qss(self._STYLE_SORT_COMBO))
 
         # Songs table
         self._songs_table.setStyleSheet(qss(self._STYLE_SONGS_TABLE))
@@ -1089,10 +1103,16 @@ class OnlineDetailView(QWidget):
         self._mid = mid
         self._current_page = 1  # Reset to first page
         self._song_order = 1
+        self._song_version_filter = "all"
+        self._raw_tracks = []
         self._song_sort_combo.blockSignals(True)
         self._song_sort_combo.setCurrentIndex(0)
         self._song_sort_combo.blockSignals(False)
         self._song_sort_combo.show()
+        self._song_version_combo.blockSignals(True)
+        self._song_version_combo.setCurrentIndex(0)
+        self._song_version_combo.blockSignals(False)
+        self._song_version_combo.show()
 
         # Set placeholder info
         self._type_label.setText(t("artist"))
@@ -1121,6 +1141,7 @@ class OnlineDetailView(QWidget):
         self._mid = mid
         self._current_page = 1  # Reset to first page
         self._song_sort_combo.hide()
+        self._song_version_combo.hide()
 
         # Set placeholder info
         self._type_label.setText(t("album"))
@@ -1149,6 +1170,7 @@ class OnlineDetailView(QWidget):
         self._mid = playlist_id
         self._current_page = 1  # Reset to first page
         self._song_sort_combo.hide()
+        self._song_version_combo.hide()
 
         self._is_faved = False
         self._update_social_action_visibility()
@@ -1182,6 +1204,7 @@ class OnlineDetailView(QWidget):
         self._current_page = 1
         self._use_tracks_list_view = True  # Use OnlineTracksListView for recommendations
         self._song_sort_combo.hide()
+        self._song_version_combo.hide()
 
         # Hide follow/fav buttons for recommendation song lists
         self._update_social_action_visibility()
@@ -1206,7 +1229,8 @@ class OnlineDetailView(QWidget):
         self._total_songs = len(songs)
         self._page_size = 50
         self._total_pages = 1  # All songs are already loaded
-        self._tracks = self._parse_songs(songs)
+        self._raw_tracks = self._parse_songs(songs)
+        self._tracks = self._filter_song_versions(self._raw_tracks)
 
         # Display stats
         self._stats_label.setText(f"{len(self._tracks)} {t('songs')}")
@@ -1426,6 +1450,35 @@ class OnlineDetailView(QWidget):
         self._song_order = int(order)
         self._current_page = 1
         self._load_detail()
+
+    def _on_song_version_filter_changed(self, index: int):
+        """Filter the currently loaded artist page by version type."""
+        if self._detail_type != "artist":
+            return
+        self._song_version_filter = str(self._song_version_combo.itemData(index) or "all")
+        self._tracks = self._filter_song_versions(self._raw_tracks)
+        self._update_artist_stats()
+        self._display_songs(self._tracks)
+
+    def _filter_song_versions(self, tracks: List[OnlineTrack]) -> List[OnlineTrack]:
+        """Filter accompaniment and live versions using QQ's title labels."""
+        mode = self._song_version_filter
+        if mode == "all":
+            return list(tracks)
+
+        def is_instrumental(title: str) -> bool:
+            lowered = title.casefold()
+            return any(token in lowered for token in ("伴奏", "instrumental", "karaoke", "和声"))
+
+        def is_live(title: str) -> bool:
+            lowered = title.casefold()
+            return any(token in lowered for token in ("live", "现场"))
+
+        if mode == "instrumental":
+            return [track for track in tracks if is_instrumental(track.title)]
+        if mode == "live":
+            return [track for track in tracks if is_live(track.title)]
+        return [track for track in tracks if not is_instrumental(track.title) and not is_live(track.title)]
 
     def _load_cover(self, url: str):
         """Load cover image from URL."""
@@ -2003,6 +2056,9 @@ class OnlineDetailView(QWidget):
         self._insert_all_queue_btn.setText(t("insert_all_to_queue"))
         self._add_all_queue_btn.setText(t("add_all_to_queue"))
 
+        if self._detail_type == "artist":
+            tracks = self._filter_song_versions(tracks)
+
         # Call callback with all tracks
         callback(tracks)
 
@@ -2309,6 +2365,11 @@ class OnlineDetailView(QWidget):
         if hasattr(self, '_song_sort_combo'):
             self._song_sort_combo.setItemText(0, t("sort_by_popularity"))
             self._song_sort_combo.setItemText(1, t("sort_by_time"))
+        if hasattr(self, '_song_version_combo'):
+            self._song_version_combo.setItemText(0, t("all_versions"))
+            self._song_version_combo.setItemText(1, t("official_versions"))
+            self._song_version_combo.setItemText(2, t("instrumental_versions"))
+            self._song_version_combo.setItemText(3, t("live_versions"))
 
         # Update songs section title
         if hasattr(self, '_songs_title_label'):
