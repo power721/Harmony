@@ -118,11 +118,14 @@ class QQMusicCommentsDialog(QDialog):
         self._page = 1
         self._total = 0
         self._worker: Optional[CommentsWorker] = None
+        self._pending_result = None
+        self._has_next_page = False
         self.setWindowTitle(f"{t('comments')} · {track.title}")
         self.resize(620, 460)
 
         layout = QVBoxLayout(self)
         self._list = QListWidget()
+        self._list.setWordWrap(True)
         layout.addWidget(self._list)
 
         controls = QHBoxLayout()
@@ -142,12 +145,15 @@ class QQMusicCommentsDialog(QDialog):
         self._load_page()
 
     def _load_page(self):
+        if self._worker is not None:
+            return
         self._list.clear()
         self._list.addItem(t("loading"))
-        self._prev_btn.setEnabled(self._page > 1)
+        self._prev_btn.setEnabled(False)
         self._next_btn.setEnabled(False)
         self._worker = CommentsWorker(self._service, self._track.id, self._page, self)
         self._worker.comments_loaded.connect(self._on_comments_loaded)
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.start()
 
     def _on_comments_loaded(self, payload: object):
@@ -163,15 +169,39 @@ class QQMusicCommentsDialog(QDialog):
             text = comment.get("text", "")
             self._list.addItem(QListWidgetItem(f"{user} · {likes}\n{text}"))
         self._page_label.setText(str(self._page))
+        self._has_next_page = bool(comments) and self._page * 20 < self._total
+
+    def _on_worker_finished(self):
+        worker = self._worker
+        self._worker = None
+        worker.deleteLater()
+        if self._pending_result is not None:
+            super().done(self._pending_result)
+            return
         self._prev_btn.setEnabled(self._page > 1)
-        self._next_btn.setEnabled(bool(comments) and self._page * 20 < self._total)
+        self._next_btn.setEnabled(self._has_next_page)
+
+    def done(self, result):
+        if self._worker is not None:
+            self._pending_result = result
+            return
+        super().done(result)
+
+    def closeEvent(self, event):
+        if self._worker is not None:
+            self._pending_result = QDialog.Rejected
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def _previous_page(self):
-        if self._page > 1:
+        if self._worker is None and self._page > 1:
             self._page -= 1
             self._load_page()
 
     def _next_page(self):
+        if self._worker is not None or not self._has_next_page:
+            return
         self._page += 1
         self._load_page()
 
