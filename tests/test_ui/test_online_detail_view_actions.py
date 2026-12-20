@@ -209,3 +209,22 @@ def test_online_detail_view_cover_click_upgrades_more_qq_cover_url_variants(
     assert calls[0][1] == expected_url
     assert calls[0][2] == "Album Name"
     assert calls[0][3] is None
+
+
+def test_artist_version_filter_refreshes_with_each_page():
+    view = _create_detail_view(logged_in=False)
+    view.load_artist("artist-1")
+    view._display_artist_detail({
+        "songs": [{"mid": "a", "title": "Song"}, {"mid": "b", "title": "Song (伴奏)"}],
+        "total": 60, "page_size": 30,
+    })
+    view._song_version_combo.setCurrentIndex(2)
+    assert [track.mid for track in view._tracks] == ["b"]
+    view._current_page = 2
+    view._display_artist_detail({
+        "songs": [{"mid": "c", "title": "Other (伴奏)"}],
+        "total": 60, "page_size": 30,
+    })
+    assert [track.mid for track in view._tracks] == ["c"]
+    view.load_songs_directly([{"mid": "d", "title": "Recommendation"}])
+    assert [track.mid for track in view._tracks] == ["d"]

@@ -1329,8 +1329,7 @@ class OnlineDetailView(QWidget):
         self._total_songs = len(songs)
         self._page_size = 50
         self._total_pages = 1  # All songs are already loaded
-        self._raw_tracks = self._parse_songs(songs)
-        self._tracks = self._filter_song_versions(self._raw_tracks)
+        self._tracks = self._parse_songs(songs)
 
         # Display stats
         self._stats_label.setText(f"{len(self._tracks)} {t('songs')}")
@@ -1470,7 +1469,8 @@ class OnlineDetailView(QWidget):
             self._total_pages = (
                                         self._total_songs + self._page_size - 1) // self._page_size if self._total_songs > 0 else 1
 
-        self._tracks = self._parse_songs(songs)
+        self._raw_tracks = self._parse_songs(songs)
+        self._tracks = self._filter_song_versions(self._raw_tracks)
 
         # Display stats showing loaded vs total songs and album count
         self._albums_total = data.get("album_count", 0)
