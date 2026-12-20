@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from domain.playlist import Playlist
+from domain.playback import PlayMode
 from domain.track import Track
 from services.playback import PlaybackService
 from system.event_bus import EventBus
@@ -483,10 +484,13 @@ class PlaylistView(QWidget):
         node_id = item.data(0, PlaylistTreeWidget.NODE_ID_ROLE)
 
         if node_kind == PlaylistTreeWidget.FOLDER_NODE and node_id is not None:
+            play_action = menu.addAction(t("play_folder_randomly"))
             rename_action = menu.addAction(t("rename_folder"))
             delete_action = menu.addAction(t("delete_folder"))
             chosen = menu.exec(self._playlist_tree.viewport().mapToGlobal(position))
-            if chosen == rename_action:
+            if chosen == play_action:
+                self._play_folder_randomly(node_id)
+            elif chosen == rename_action:
                 self._rename_folder(node_id)
             elif chosen == delete_action:
                 self._defer_tree_action(self._confirm_delete_folder, node_id)
@@ -516,6 +520,30 @@ class PlaylistView(QWidget):
         folder_id = action_map.get(chosen)
         if folder_id is not None:
             self._defer_tree_action(self._on_move_playlist_to_folder, node_id, folder_id)
+
+    def _play_folder_randomly(self, folder_id: int):
+        """Play all distinct tracks from a playlist folder in random order."""
+        tree = self._playlist_service.get_playlist_tree()
+        folder_group = next(
+            (group for group in tree.folders if group.folder.id == folder_id),
+            None,
+        )
+        if folder_group is None:
+            return
+
+        tracks_by_id = {}
+        for playlist in folder_group.playlists:
+            if playlist.id is None:
+                continue
+            for track in self._playlist_service.get_playlist_tracks(playlist.id):
+                if track.id:
+                    tracks_by_id.setdefault(track.id, track)
+
+        if not tracks_by_id:
+            return
+
+        self._player.engine.set_play_mode(PlayMode.RANDOM)
+        self._player.play_local_tracks(list(tracks_by_id))
 
     @staticmethod
     def _defer_tree_action(action, *args):

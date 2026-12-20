@@ -11,6 +11,7 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication
 
 from domain.playlist import Playlist
+from domain.playback import PlayMode
 from domain.playlist_folder import PlaylistFolder, PlaylistFolderGroup, PlaylistTree
 from domain.track import Track, TrackSource
 from system.event_bus import EventBus
@@ -259,6 +260,34 @@ def test_playlist_view_folder_context_actions_refresh_tree(qapp, mock_theme_conf
 
     assert view._playlist_tree.topLevelItemCount() == 1
     assert view._playlist_tree.topLevelItem(0).text(0) == "Run"
+
+
+def test_play_folder_randomly_combines_distinct_tracks(qapp, mock_theme_config):
+    folder = PlaylistFolder(id=10, name="QQ singers")
+    tree = PlaylistTree(
+        folders=[
+            PlaylistFolderGroup(
+                folder=folder,
+                playlists=[
+                    Playlist(id=2, name="Singer A", folder_id=10),
+                    Playlist(id=3, name="Singer B", folder_id=10),
+                ],
+            )
+        ]
+    )
+    view, playlist_service, _, _, player = _build_playlist_view(
+        mock_theme_config,
+        tree=tree,
+    )
+    playlist_service.get_playlist_tracks.side_effect = {
+        2: [Track(id=21, title="Song 1"), Track(id=22, title="Song 2")],
+        3: [Track(id=22, title="Song 2"), Track(id=31, title="Song 3")],
+    }.get
+
+    view._play_folder_randomly(10)
+
+    player.engine.set_play_mode.assert_called_once_with(PlayMode.RANDOM)
+    player.play_local_tracks.assert_called_once_with([21, 22, 31])
 
 
 def test_playlist_view_defers_move_to_folder_signal_handling(qapp, mock_theme_config):

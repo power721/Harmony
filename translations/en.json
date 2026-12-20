@@ -82,6 +82,7 @@
     "insert_all_to_queue": "📥 Insert All to Queue",
     "inserted_to_queue": "Inserted {count} track{s} after current",
     "play": "▶️ Play",
+    "play_folder_randomly": "🔀 Play Folder Randomly",
     "view_details": "🔍 View Details",
     "add_to_playlist": "Add to Playlist",
     "remove_from_favorites": "❌ Remove from Favorites",

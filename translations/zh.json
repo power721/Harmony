@@ -82,6 +82,7 @@
     "insert_all_to_queue": "📥 全部插入队列",
     "inserted_to_queue": "已插入 {count} 首歌曲到当前播放下一首",
     "play": "▶️ 播放",
+    "play_folder_randomly": "🔀 随机播放文件夹",
     "view_details": "🔍 查看详情",
     "add_to_playlist": "添加到播放列表",
     "remove_from_favorites": "❌ 取消收藏",
