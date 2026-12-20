@@ -245,3 +245,22 @@ def test_artist_metadata_survives_paging_and_clears_on_navigation():
     view.load_album("album-1")
     assert view._similar_label.text() == ""
     assert view._fan_count == 0
+
+
+def test_similar_singer_is_rendered_as_clickable_link_and_loads_detail():
+    view = _create_detail_view(logged_in=False)
+    view.load_artist("artist-1")
+    view._display_artist_detail({
+        "songs": [],
+        "total": 0,
+        "similar_singers": [{"mid": "similar-mid", "name": "Similar Artist"}],
+    })
+
+    assert 'href="singer://similar-mid"' in view._similar_label.text()
+    assert "Similar Artist" in view._similar_label.text()
+
+    view._on_similar_singer_activated("singer://similar-mid")
+
+    assert view._mid == "similar-mid"
+    assert view._name_label.text() == "Similar Artist"
+    view._load_detail.assert_called()

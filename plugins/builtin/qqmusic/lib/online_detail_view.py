@@ -5,6 +5,7 @@ Shows details for artist, album, or playlist.
 
 import logging
 import re
+import html
 from typing import Optional, List, Dict, Any
 
 from PySide6.QtCore import Qt, Signal, QThread, QRect, QTimer, QUrl
@@ -909,6 +910,10 @@ class OnlineDetailView(QWidget):
 
         self._similar_label = QLabel()
         self._similar_label.setWordWrap(True)
+        self._similar_label.setTextFormat(Qt.RichText)
+        self._similar_label.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        self._similar_label.setOpenExternalLinks(False)
+        self._similar_label.linkActivated.connect(self._on_similar_singer_activated)
         info_layout.addWidget(self._similar_label)
 
         # Follow button (for artist detail)
@@ -921,6 +926,7 @@ class OnlineDetailView(QWidget):
         info_layout.addWidget(self._follow_btn)
 
         self._is_followed = False
+        self._similar_singers = []
 
         # Favorite button (for album/playlist detail)
         self._fav_btn = QPushButton(t("add_to_qq_favorites"))
@@ -1230,6 +1236,7 @@ class OnlineDetailView(QWidget):
         """Load artist detail."""
         self._detail_type = "artist"
         self._fan_count = 0
+        self._similar_singers = []
         self._similar_label.clear()
         self._use_tracks_list_view = False
         self._mid = mid
@@ -1270,6 +1277,7 @@ class OnlineDetailView(QWidget):
         """Load album detail."""
         self._detail_type = "album"
         self._fan_count = 0
+        self._similar_singers = []
         self._similar_label.clear()
         self._use_tracks_list_view = False
         self._mid = mid
@@ -1301,6 +1309,7 @@ class OnlineDetailView(QWidget):
         """Load playlist detail."""
         self._detail_type = "playlist"
         self._fan_count = 0
+        self._similar_singers = []
         self._similar_label.clear()
         self._use_tracks_list_view = False
         self._mid = playlist_id
@@ -1337,6 +1346,7 @@ class OnlineDetailView(QWidget):
         """
         self._detail_type = "playlist"
         self._fan_count = 0
+        self._similar_singers = []
         self._similar_label.clear()
         self._mid = ""  # No playlist ID for direct songs
         self._current_page = 1
@@ -1513,16 +1523,12 @@ class OnlineDetailView(QWidget):
         if self._current_page == 1:
             self._albums_total = data.get("album_count", 0)
             self._fan_count = int(data.get("fan_count", 0) or 0)
-            similar = data.get("similar_singers", [])
-            similar_names = [
-                str(item.get("name", "")).strip()
-                for item in similar
-                if isinstance(item, dict) and str(item.get("name", "")).strip()
+            self._similar_singers = [
+                item for item in data.get("similar_singers", [])
+                if isinstance(item, dict)
+                and str(item.get("name") or item.get("singer_name") or item.get("singerName") or "").strip()
             ]
-            self._similar_label.setText(
-                f"{t('similar_singers')}: {' · '.join(similar_names)}"
-                if similar_names else ""
-            )
+            self._render_similar_singers()
         self._update_artist_stats()
 
         # Update follow status from batch request response
@@ -1534,6 +1540,34 @@ class OnlineDetailView(QWidget):
         self._update_pagination()
         self._display_songs(self._tracks)
         self._on_albums_loaded(albums)
+
+    def _render_similar_singers(self):
+        """Render similar singers as links to their artist detail pages."""
+        links = []
+        for item in getattr(self, "_similar_singers", []):
+            mid = str(item.get("mid") or item.get("singer_mid") or item.get("singerMID") or "").strip()
+            name = str(item.get("name") or item.get("singer_name") or item.get("singerName") or "").strip()
+            if mid and name:
+                links.append(f'<a href="singer://{html.escape(mid, quote=True)}">'
+                             f"{html.escape(name)}</a>")
+            elif name:
+                links.append(html.escape(name))
+        self._similar_label.setText(
+            f"{t('similar_singers')}: {' · '.join(links)}" if links else ""
+        )
+
+    def _on_similar_singer_activated(self, link: str):
+        """Open a similar singer in the current detail view."""
+        prefix = "singer://"
+        if not link.startswith(prefix):
+            return
+        mid = link[len(prefix):].strip()
+        for item in getattr(self, "_similar_singers", []):
+            item_mid = str(item.get("mid") or item.get("singer_mid") or item.get("singerMID") or "").strip()
+            if item_mid == mid:
+                name = str(item.get("name") or item.get("singer_name") or item.get("singerName") or "").strip()
+                self.load_artist(mid, name)
+                return
 
     def _update_pagination(self):
         """Update pagination controls visibility and state."""
@@ -2542,12 +2576,8 @@ class OnlineDetailView(QWidget):
         # Update songs section title
         if hasattr(self, '_songs_title_label'):
             self._songs_title_label.setText(t("songs"))
-        if hasattr(self, '_similar_label') and self._similar_label.text():
-            similar_text = self._similar_label.text().split(":", 1)
-            self._similar_label.setText(
-                f"{t('similar_singers')}: {similar_text[1].strip()}"
-                if len(similar_text) == 2 else self._similar_label.text()
-            )
+        if hasattr(self, '_similar_label'):
+            self._render_similar_singers()
 
         # Update table headers
         if hasattr(self, '_songs_table'):
