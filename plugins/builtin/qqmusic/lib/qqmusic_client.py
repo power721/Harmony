@@ -619,6 +619,37 @@ class QQMusicClient:
 
         return self._make_request('music.musichallSinger.SingerInfoInter', 'GetSingerDetail', params)
 
+    def get_similar_singers(self, singer_mid: str, limit: int = 5) -> List[Dict[str, Any]]:
+        response = self._http_get(
+            "https://c.y.qq.com/v8/fcg-bin/fcg_v8_simsinger.fcg",
+            params={
+                "utf8": 1, "singer_mid": singer_mid, "start": 0, "num": limit,
+                "g_tk": 5381, "loginUin": 0, "hostUin": 0, "format": "json",
+                "inCharset": "utf8", "outCharset": "utf-8", "platform": "yqq",
+                "needNewCode": 0,
+            },
+            headers={"Referer": "https://y.qq.com/"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data.get("singers", {}).get("items", []) if isinstance(data, dict) else []
+
+    def get_singer_fans_count(self, singer_mid: str) -> int:
+        response = self._http_get(
+            "https://c.y.qq.com/rsc/fcgi-bin/fcg_order_singer_getnum.fcg",
+            params={
+                "singermid": singer_mid, "g_tk": 5381, "loginUin": 0,
+                "hostUin": 0, "format": "json", "inCharset": "utf8",
+                "outCharset": "utf-8", "platform": "yqq", "needNewCode": 0,
+            },
+            headers={"Referer": "https://y.qq.com/"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return int(data.get("num", 0) or 0) if isinstance(data, dict) else 0
+
     def get_singer_songs(self, singer_mid: str, number: int = 50, begin: int = 0,
                          order: int = 1) -> Dict:
         """

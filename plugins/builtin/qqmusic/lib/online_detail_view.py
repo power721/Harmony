@@ -877,6 +877,10 @@ class OnlineDetailView(QWidget):
         self._stats_label = QLabel()
         info_layout.addWidget(self._stats_label)
 
+        self._similar_label = QLabel()
+        self._similar_label.setWordWrap(True)
+        info_layout.addWidget(self._similar_label)
+
         # Follow button (for artist detail)
         self._follow_btn = QPushButton(t("follow"))
         self._follow_btn.setFixedHeight(28)
@@ -1151,6 +1155,7 @@ class OnlineDetailView(QWidget):
         self._secondary_label.setStyleSheet(qss(self._STYLE_SECONDARY_LABEL))
         self._extra_label.setStyleSheet(qss(self._STYLE_EXTRA_LABEL))
         self._stats_label.setStyleSheet(qss(self._STYLE_STATS_LABEL))
+        self._similar_label.setStyleSheet(qss(self._STYLE_EXTRA_LABEL))
         self._desc_label.setStyleSheet(qss(self._STYLE_DESC_LABEL))
 
         # Follow button
@@ -1476,7 +1481,21 @@ class OnlineDetailView(QWidget):
             stats_parts.append(f"{total} {t('songs')}")
         if self._albums_total > 0:
             stats_parts.append(f"{self._albums_total} {t('albums')}")
+        fan_count = int(data.get("fan_count", 0) or 0)
+        if fan_count > 0:
+            stats_parts.append(f"{fan_count:,} {t('fans')}")
         self._stats_label.setText(" · ".join(stats_parts))
+
+        similar = data.get("similar_singers", [])
+        similar_names = [
+            str(item.get("name", "")).strip()
+            for item in similar
+            if isinstance(item, dict) and str(item.get("name", "")).strip()
+        ]
+        self._similar_label.setText(
+            f"{t('similar_singers')}: {' · '.join(similar_names)}"
+            if similar_names else ""
+        )
 
         # Update follow status from batch request response
         if "follow_status" in data:
@@ -2491,6 +2510,12 @@ class OnlineDetailView(QWidget):
         # Update songs section title
         if hasattr(self, '_songs_title_label'):
             self._songs_title_label.setText(t("songs"))
+        if hasattr(self, '_similar_label') and self._similar_label.text():
+            similar_text = self._similar_label.text().split(":", 1)
+            self._similar_label.setText(
+                f"{t('similar_singers')}: {similar_text[1].strip()}"
+                if len(similar_text) == 2 else self._similar_label.text()
+            )
 
         # Update table headers
         if hasattr(self, '_songs_table'):

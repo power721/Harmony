@@ -969,6 +969,18 @@ class QQMusicService:
                     singer_status = req_4_data.get("map_singer_status", {})
                     follow_status = singer_status.get(singer_mid, 0) == 1
 
+            fan_count = 0
+            similar_singers = []
+            if page == 1:
+                try:
+                    fan_count = self.client.get_singer_fans_count(singer_mid)
+                except Exception:
+                    logger.debug("Failed to get singer fan count", exc_info=True)
+                try:
+                    similar_singers = self.client.get_similar_singers(singer_mid)
+                except Exception:
+                    logger.debug("Failed to get similar singers", exc_info=True)
+
             return {
                 'mid': basic_info.get('singer_mid', singer_mid),
                 'name': singer_name,
@@ -983,6 +995,8 @@ class QQMusicService:
                 'page': page,
                 'page_size': returned_page_size or page_size,
                 'follow_status': follow_status,
+                'fan_count': fan_count,
+                'similar_singers': similar_singers,
             }
 
         except Exception as e:
