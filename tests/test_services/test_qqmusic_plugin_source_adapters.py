@@ -1,10 +1,26 @@
 from types import SimpleNamespace
 
 from plugins.builtin.qqmusic.lib.api import QQMusicPluginAPI
+from plugins.builtin.qqmusic.lib.adapter import parse_album_detail
 from plugins.builtin.qqmusic.lib.artist_cover_source import QQMusicArtistCoverPluginSource
 from plugins.builtin.qqmusic.lib.cover_source import QQMusicCoverPluginSource
 from plugins.builtin.qqmusic.lib.lyrics_source import QQMusicLyricsPluginSource
 from plugins.builtin.qqmusic.lib.provider import QQMusicOnlineProvider
+
+
+def test_qqmusic_album_adapter_preserves_vip_play_flag():
+    detail = parse_album_detail(
+        {"basicInfo": {"albumMid": "album-1", "albumName": "Album 1"}},
+        {
+            "songList": [
+                {"songInfo": {"mid": "vip-song", "pay": {"pay_play": 1}}},
+                {"songInfo": {"mid": "free-song", "pay": {"pay_play": 0}}},
+            ],
+            "totalNum": 2,
+        },
+    )
+
+    assert [song["pay_play"] for song in detail["songs"]] == [1, 0]
 
 
 def test_qqmusic_api_search_artist_uses_singer_search(monkeypatch):
@@ -151,6 +167,7 @@ def test_qqmusic_api_get_album_detail_falls_back_to_song_search_when_songlist_mi
                 "album": "Album 1",
                 "album_mid": "album-1",
                 "duration": 180,
+                "pay_play": 0,
             }
         ],
         "total": 1,
@@ -206,6 +223,7 @@ def test_qqmusic_api_get_playlist_detail_returns_cover_and_creator():
                 "album": "Album 1",
                 "album_mid": "album-1",
                 "duration": 180,
+                "pay_play": 0,
             }
         ],
         "total": 1,

@@ -38,7 +38,19 @@ def _parse_album_song(item: Dict) -> Dict:
         "albummid": song.get("albumMid", song.get("albummid", "")),
         "albumname": album_name,
         "interval": song.get("interval", song.get("duration", 0)),
+        "pay_play": _song_pay_play(song),
     }
+
+
+def _song_pay_play(song: Dict) -> int:
+    """Extract whether a QQ Music song requires VIP playback."""
+    pay = song.get("pay")
+    value = pay.get("pay_play", 0) if isinstance(pay, dict) else 0
+    value = value or song.get("pay_play", 0)
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def parse_album_detail(
