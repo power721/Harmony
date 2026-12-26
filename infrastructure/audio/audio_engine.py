@@ -630,6 +630,45 @@ class PlayerEngine(QObject):
 
         return indices
 
+    def remove_download_failed_items(self) -> int:
+        """
+        Remove every playlist item whose download has failed.
+
+        Returns:
+            Number of removed items
+        """
+        need_stop = False
+        with self._playlist_lock:
+            removed_count = sum(1 for item in self._playlist if item.download_failed)
+            if not removed_count:
+                return 0
+
+            current_item = (
+                self._playlist[self._current_index]
+                if 0 <= self._current_index < len(self._playlist)
+                else None
+            )
+            if current_item is not None and current_item.download_failed:
+                # The current track is one of the removed items
+                need_stop = True
+                self._current_index = -1
+            elif current_item is not None:
+                # Shift current index by the number of removed items ahead of it
+                self._current_index -= sum(
+                    1 for item in self._playlist[:self._current_index] if item.download_failed
+                )
+
+            # Keep the original order in sync so failed items don't reappear on shuffle/restore
+            self._playlist[:] = [item for item in self._playlist if not item.download_failed]
+            self._original_playlist[:] = [
+                item for item in self._original_playlist if not item.download_failed
+            ]
+            self._rebuild_cloud_file_id_index()
+        if need_stop:
+            self.stop()
+        self.playlist_changed.emit()
+        return removed_count
+
     def play(self):
         """Start or resume playback."""
         should_skip_current = False
