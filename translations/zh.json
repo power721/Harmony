@@ -463,6 +463,7 @@
     "deduplicate_confirm": "删除重复版本（伴奏、live等），保留每首歌的最佳版本？",
     "deduplicate_success": "已移除 {removed} 个重复项，保留 {kept} 首歌曲",
     "deduplicate_nothing": "未发现重复",
+    "remove_download_failed": "移除下载失败 ({count})",
     "input_cookie": "手动输入Cookie",
     "cookie_help": "从浏览器开发者工具中复制Cookie并粘贴到下方。格式：key1=value1; key2=value2",
     "cookie_placeholder": "粘贴Cookie到这里...",

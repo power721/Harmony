@@ -154,6 +154,64 @@ def test_queue_view_signals():
         assert hasattr(view, 'queue_reordered')
 
 
+def test_queue_view_remove_failed_button_only_shown_for_download_failed_tracks():
+    """The remove-failed button appears, with a count, only while failed tracks are queued."""
+    with patch('system.theme.ThemeManager', MockThemeManager):
+        from ui.views.queue_view import QueueView
+
+        clean = [{"id": 1, "title": "First Song"}]
+        view = QueueView(make_mock_player(playlist=clean), MagicMock(), MagicMock(), MagicMock())
+        view._refresh_queue()
+        assert not view._remove_failed_btn.isVisibleTo(view)
+
+        failed = clean + [
+            {"id": 2, "title": "Second Song", "download_failed": True},
+            {"id": 3, "title": "Third Song", "download_failed": True},
+        ]
+        view._player.engine.playlist = failed
+        view._refresh_queue()
+
+        assert view._remove_failed_btn.isVisibleTo(view)
+        assert view._remove_failed_btn.text().endswith("(2)")
+
+
+def test_queue_view_refreshes_when_download_failed_count_changes():
+    """A download failing while the queue is open should refresh rows and the remove-failed button."""
+    with patch('system.theme.ThemeManager', MockThemeManager):
+        from ui.views.queue_view import QueueView
+
+        player = make_mock_player(playlist=[{"id": 1, "title": "First Song"}], current_index=0)
+        view = QueueView(player, MagicMock(), MagicMock(), MagicMock())
+        view._refresh_queue()
+        assert not view._remove_failed_btn.isVisibleTo(view)
+
+        # Same queue size, but the engine flagged the current track as failed and skipped it
+        player.engine.playlist = [{"id": 1, "title": "First Song", "download_failed": True}]
+        view._on_current_track_changed(None)
+
+        assert view._remove_failed_btn.isVisibleTo(view)
+
+
+def test_queue_view_remove_download_failed_trims_queue_and_saves():
+    with patch('system.theme.ThemeManager', MockThemeManager):
+        from ui.views.queue_view import QueueView
+
+        player = make_mock_player(playlist=[
+            {"id": 1, "title": "First Song"},
+            {"id": 2, "title": "Second Song", "download_failed": True},
+        ])
+        player.engine.remove_download_failed_items.return_value = 1
+        view = QueueView(player, MagicMock(), MagicMock(), MagicMock())
+        view._refresh_queue()
+        reordered = []
+        view.queue_reordered.connect(lambda: reordered.append(True))
+
+        view._remove_failed_btn.click()
+
+        player.engine.remove_download_failed_items.assert_called_once_with()
+        assert reordered == [True]
+
+
 def test_queue_view_items_use_pointing_hand_cursor():
     """Queue list items should show a pointing hand cursor on hover."""
     with patch('system.theme.ThemeManager', MockThemeManager):

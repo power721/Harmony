@@ -297,6 +297,11 @@ class CoverLoadWorker(QRunnable):
             pass
 
 
+def _count_download_failed(tracks) -> int:
+    """Count download-failed tracks in a list of track dicts."""
+    return sum(1 for track in tracks if isinstance(track, dict) and track.get("download_failed", False))
+
+
 def _resolve_cover_path(track: dict) -> str | None:
     """Resolve cover path for a track dict (runs in worker thread)."""
     if not isinstance(track, dict):
@@ -1016,9 +1021,21 @@ class QueueView(QWidget):
 
         layout.addWidget(list_container)
 
-        # Status bar
+        # Status bar, with the remove-failed action on its right. The header row is
+        # already at its width limit, so the button lives here and only shows up
+        # while the queue has download-failed tracks.
+        status_layout = QHBoxLayout()
+        status_layout.setContentsMargins(0, 0, 0, 0)
         self._status_label = QLabel(f"0 {t('tracks_in_queue')}")
-        layout.addWidget(self._status_label)
+        status_layout.addWidget(self._status_label)
+        status_layout.addStretch()
+        self._remove_failed_btn = QPushButton()
+        self._remove_failed_btn.setObjectName("queueActionBtn")
+        self._remove_failed_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._remove_failed_btn.clicked.connect(self._remove_download_failed)
+        self._remove_failed_btn.setVisible(False)
+        status_layout.addWidget(self._remove_failed_btn)
+        layout.addLayout(status_layout)
 
         # Add track hint
         self._hint_label = QLabel(t("tip_right_click"))
@@ -1065,8 +1082,9 @@ class QueueView(QWidget):
         # Connect to selection changes to update model
         self._list_view.selectionModel().selectionChanged.connect(self._on_selection_changed)
 
-        # Track playlist size to detect playlist changes
+        # Track playlist size and failed count to detect playlist changes
         self._last_playlist_size = 0
+        self._last_failed_count = 0
 
     def _on_search_text_changed(self, text: str):
         self._filter_model.set_query(text)
@@ -1194,6 +1212,7 @@ class QueueView(QWidget):
 
         # Update status
         self._status_label.setText(f"{len(playlist)} {t('tracks_in_queue')}")
+        self._update_remove_failed_button(_count_download_failed(playlist))
 
         # Scroll to current track after a delay
         QTimer.singleShot(100, self._scroll_to_current_track)
@@ -1281,9 +1300,16 @@ class QueueView(QWidget):
 
         # Update status
         self._status_label.setText(f"{len(playlist)} {t('tracks_in_queue')}")
+        self._update_remove_failed_button(_count_download_failed(playlist))
 
         # Scroll to current track after a short delay
         QTimer.singleShot(100, self._scroll_to_current_track)
+
+    def _update_remove_failed_button(self, failed_count: int):
+        """Show the remove-failed button, with a count, only while the queue has failed tracks."""
+        self._last_failed_count = failed_count
+        self._remove_failed_btn.setVisible(failed_count > 0)
+        self._remove_failed_btn.setText(t("remove_download_failed").format(count=failed_count))
 
     def _update_ui_texts(self):
         """Update UI texts after language change."""
@@ -1357,9 +1383,11 @@ class QueueView(QWidget):
 
     def _on_current_track_changed(self, track_dict):
         """Handle current track change."""
-        # Check if playlist size changed (indicates new playlist loaded)
-        current_size = len(self._player.engine.playlist)
-        if current_size != self._last_playlist_size:
+        playlist = self._player.engine.playlist
+        current_size = len(playlist)
+        # A size change means a new playlist was loaded; a failed-count change means a
+        # download just failed or recovered, so the rows and remove-failed button are stale.
+        if current_size != self._last_playlist_size or _count_download_failed(playlist) != self._last_failed_count:
             self._last_playlist_size = current_size
             self._refresh_queue()
         else:
@@ -1456,6 +1484,16 @@ class QueueView(QWidget):
         self._list_view.blockSignals(False)
 
         # Trigger a single coalesced refresh after remove operations.
+        self._schedule_queue_refresh()
+
+    def _remove_download_failed(self):
+        """Remove every download-failed track from the queue."""
+        removed = self._player.engine.remove_download_failed_items()
+        if removed:
+            logger.info(f"[QueueView] Removed {removed} download-failed track(s) from queue")
+            # Persist the trimmed queue, same as a drag-drop reorder
+            self.queue_reordered.emit()
+        # Coalesce the engine's playlist_changed into a single refresh
         self._schedule_queue_refresh()
 
     def _retry_download_selected(self):

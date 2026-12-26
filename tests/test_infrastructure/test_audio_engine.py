@@ -7,6 +7,7 @@ import tempfile
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from domain.playlist_item import PlaylistItem
 from domain.track import TrackSource
@@ -128,6 +129,7 @@ class _FakeBackend:
     def __init__(self):
         self.set_source_calls = []
         self.play_calls = 0
+        self.stop_calls = 0
         self._source_path = ""
 
     def set_source(self, path: str):
@@ -136,6 +138,9 @@ class _FakeBackend:
 
     def play(self):
         self.play_calls += 1
+
+    def stop(self):
+        self.stop_calls += 1
 
     def get_source_path(self) -> str:
         return self._source_path
@@ -206,6 +211,69 @@ def test_play_at_emits_pending_signal_for_online_track_needing_download():
     assert engine.current_track_changed.calls == []
     assert len(engine.track_needs_download.calls) == 1
     assert engine.track_needs_download.calls[0].cloud_file_id == "song_mid_456"
+
+
+def _online_item(song_mid: str, title: str, *, download_failed: bool = False) -> PlaylistItem:
+    return PlaylistItem(
+        source=TrackSource.ONLINE,
+        online_provider_id="qqmusic",
+        cloud_file_id=song_mid,
+        local_path="" if download_failed else f"/tmp/{song_mid}.mp3",
+        title=title,
+        needs_download=download_failed,
+        download_failed=download_failed,
+    )
+
+
+def test_remove_download_failed_items_keeps_current_track_and_shuffle_order():
+    """Failed items are dropped from both the shuffled and original order without moving the current track."""
+    keep_a = _online_item("a", "A")
+    failed_b = _online_item("b", "B", download_failed=True)
+    keep_c = _online_item("c", "C")
+    current_d = _online_item("d", "D")
+    failed_e = _online_item("e", "E", download_failed=True)
+    items = [keep_a, failed_b, keep_c, current_d, failed_e]
+    engine = _build_engine(items, current_index=3)
+    # In shuffle mode the original order is a different arrangement of the same items
+    engine._original_playlist = [keep_a, current_d, failed_e, keep_c, failed_b]
+
+    removed = PlayerEngine.remove_download_failed_items(engine)
+
+    assert removed == 2
+    assert engine._playlist == [keep_a, keep_c, current_d]
+    assert engine._original_playlist == [keep_a, current_d, keep_c]
+    assert engine.current_index == 2
+    assert engine._cloud_file_id_to_index == {"a": 0, "c": 1, "d": 2}
+    assert engine._backend.stop_calls == 0
+
+
+def test_remove_download_failed_items_stops_when_current_track_is_failed():
+    """Removing the current track clears the index and stops playback like remove_track."""
+    playing = _online_item("a", "A")
+    failed = _online_item("b", "B", download_failed=True)
+    engine = _build_engine([playing, failed], current_index=1)
+
+    removed = PlayerEngine.remove_download_failed_items(engine)
+
+    assert removed == 1
+    assert engine._playlist == [playing]
+    assert engine._original_playlist == [playing]
+    assert engine.current_index == -1
+    assert engine._backend.stop_calls == 1
+
+
+def test_remove_download_failed_items_is_noop_without_failures():
+    item = _online_item("a", "A")
+    engine = _build_engine([item], current_index=0)
+    engine.playlist_changed = SimpleNamespace(emit=Mock())
+
+    removed = PlayerEngine.remove_download_failed_items(engine)
+
+    assert removed == 0
+    assert engine._playlist == [item]
+    assert engine.current_index == 0
+    assert engine._backend.stop_calls == 0
+    engine.playlist_changed.emit.assert_not_called()
 
 
 def test_del_logs_backend_cleanup_failure_and_still_cleans_temp_files(caplog):
